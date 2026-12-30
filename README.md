@@ -12,9 +12,23 @@ Download **ZJUT-APP.exe** from the [Windows release](https://github.com/Hicham-o
 
 Every Windows user has their own database under `%LOCALAPPDATA%\ZJUT APP\instance`. Sending the EXE does not share accounts, messages or reports. Separate computers do not sync. For a two-student demo, use two app accounts in the same Windows profile.
 
+### Founder and student support
+
+The 1.1 Windows release recognizes the designated founder through **Sign in** on each fresh installation. Use the shield or **Profile → Admin dashboard**. The founder grants or removes admin access. Staff can ban and unban students with a reason. Each change is recorded locally. The founder and admins are protected from bans. Remove a moderator's role before banning the account.
+
+The release includes a salted ID fingerprint, founder display name, default campus and scrypt password verifier. These can be extracted and guesses can be checked offline. Use dedicated classroom credentials. Changing the password under **Profile** affects only the current database. Replacing the portable verifier requires a new build. A conflicting older account with a different password cannot be silently taken over. This is a private demo. Anyone with local file access could change local roles or read SQLite data.
+
+1. Use **Contact support** from Sign in, Register or Profile. Enter the disputed ID, a reply address and a short explanation. Requests stay on this Windows profile.
+2. Staff open **ID requests** in the dashboard. Use the supplied contact outside the app to reach the requester. **Contact holder** opens a private chat with the current account. Verify both people independently, for example in person with university staff. Never ask for passwords or photos of ID documents.
+3. After verification, enter the current holder's own correct, unused ID. Confirm the check and choose **Correct ID**. Existing posts and messages stay with that person. The old session expires. The requester can now register the released ID. **Close request** dismisses a case without changing an ID. Both actions clear its contact and description. Changes are logged with the old and new IDs.
+
+**Theme** in Profile or Sign in follows Hangzhou time. Winter runs December through February, spring March through May, summer June through August and autumn September through November. Choose a season manually to preview it. Reduced motion disables snowfall.
+
 ## Build from source
 
-Use 64-bit Python 3.11 and PowerShell in the checkout. The compiled frontend is included. Run `npm ci` and `npm run build` first only when changing the React source.
+Use 64-bit Python 3.11, stable Rust for MSVC, Visual Studio C++ build tools and PowerShell. The compiled frontend is included. Run `npm ci` and `npm run build` when changing React. The build compiles the Rust schedule checker into the EXE. Running the Python source without the DLL uses a Python fallback.
+
+The repository excludes the private founder configuration. For your own classroom build, install requirements, then run `python configure_founder.py` from the project folder before building to prepare a local verifier. A build without a configuration has student access only.
 
 ```powershell
 .\build-desktop.ps1
@@ -57,4 +71,4 @@ The executable's smoke test runs against a temporary database, opens a sample li
 .\.venv\Scripts\python.exe -m flask --app app remove-samples
 ```
 
-This version is for a classroom demonstration. Before a campus deployment, arrange university approval, verified identity integration, moderation, HTTPS, privacy and retention rules, abuse controls and backups.
+Before campus deployment, move authentication and moderation to a shared server, integrate approved university identity checks and plan for HTTPS, retention, abuse controls and backups.

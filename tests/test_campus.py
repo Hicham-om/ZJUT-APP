@@ -41,6 +41,177 @@ class CampusTest(unittest.TestCase):
             "capacity": 10,
         }
 
+    def test_support_and_fresh_founder(self):
+        import hashlib
+        from werkzeug.security import generate_password_hash
+
+        self.app.config["FOUNDER"] = dict(
+            salt="demo",
+            id=hashlib.sha256(b"demo|12345678").hexdigest(),
+            verifier=generate_password_hash("demo-foundation"),
+            name="Lin",
+            campus="Pingfeng",
+        )
+        staff = self.app.test_client()
+        guest = self.app.test_client()
+        login = dict(username="12345678", password="demo-foundation")
+        self.assertEqual(
+            self.send(
+                staff, "account/register", name="Fake", campus="Pingfeng", **login
+            ).status_code,
+            409,
+        )
+        self.assertEqual(self.send(staff, "account/login", **login).status_code, 200)
+        self.assertEqual(self.hub(staff)["user"]["role"], "Founder")
+        self.assertEqual(
+            self.send(
+                guest,
+                "support",
+                student="2026001",
+                contact="example",
+                detail="ID in use",
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            staff.get("/api/admin").json["tickets"][0]["holder"], "Student 1"
+        )
+
+        def update(who, new, verified="yes"):
+            return self.send(
+                who,
+                "admin/support",
+                ticket="1",
+                action="Correct ID",
+                verified=verified,
+                new=new,
+            ).status_code
+
+        self.assertEqual(update(self.a, "9999"), 403)
+        self.assertEqual(update(staff, "9999", "no"), 400)
+        self.assertEqual(update(staff, "2026002"), 409)
+        self.assertEqual(update(staff, "12345678"), 409)
+        room = self.send(
+            staff, "admin/support", ticket="1", action="Contact holder"
+        ).json["id"]
+        route = "rooms/" + str(room)
+        self.assertEqual(
+            self.send(staff, route, body="Please verify in person.").status_code, 200
+        )
+        self.assertEqual(self.a.get("/api/" + route).status_code, 403)
+        self.assertEqual(update(staff, "9999"), 200)
+        self.assertFalse(self.hub(self.b)["user"])
+        self.assertEqual(
+            self.send(
+                self.b, "account/login", username="9999", password="classroom-demo"
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.b.get("/api/" + route).json["messages"][0]["body"],
+            "Please verify in person.",
+        )
+        self.assertEqual(
+            self.send(
+                guest,
+                "account/register",
+                username="2026001",
+                password="new-user-demo",
+                name="New user",
+                campus="Pingfeng",
+            ).status_code,
+            200,
+        )
+        self.assertEqual(guest.get("/api/" + route).status_code, 403)
+        self.assertEqual(update(staff, "8888"), 404)
+        self.assertFalse(staff.get("/api/admin").json["tickets"])
+
+    def test_native_matches_reference(self):
+        import matchmaking, random
+        from unittest.mock import patch
+
+        rng = random.Random(324)
+        busy = [(rng.randrange(9), x, x + rng.randrange(1, 20)) for x in range(200)]
+        games = [
+            dict(person=rng.randrange(11), start=x, finish=x + 1) for x in range(400)
+        ]
+        result = matchmaking.conflicts(games, busy)
+        with patch.object(matchmaking, "native", None):
+            self.assertEqual(result, matchmaking.conflicts(games, busy))
+
+    def test_permissions(self):
+        import hashlib
+        from werkzeug.security import generate_password_hash
+
+        self.app.config["FOUNDER"] = dict(
+            salt="demo",
+            id=hashlib.sha256(b"demo|2026000").hexdigest(),
+            verifier=generate_password_hash("classroom-demo"),
+            name="Lin",
+            campus="Pingfeng",
+        )
+
+        def change(user, act, n=2, reason="Test"):
+            return self.send(
+                user, "admin/action", action=act, username=f"202600{n}", reason=reason
+            ).status_code
+
+        self.assertEqual(self.a.get("/api/admin").status_code, 403)
+        self.assertEqual(change(self.b, "Ban"), 403)
+        self.send(self.a, "account/logout")
+        self.assertEqual(
+            self.send(
+                self.a, "account/login", username="2026000", password="wrong-pass"
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.send(
+                self.a, "account/login", username="2026000", password="classroom-demo"
+            ).status_code,
+            200,
+        )
+        self.assertEqual(change(self.a, "Ban", 0), 403)
+        self.assertEqual(change(self.a, "Make admin", 1), 200)
+        self.assertEqual(self.hub(self.b)["user"]["role"], "Admin")
+        self.assertEqual(change(self.b, "Make admin"), 403)
+        self.assertEqual(change(self.b, "Ban", 0), 403)
+        self.assertEqual(change(self.b, "Ban", 1), 403)
+        self.assertEqual(change(self.b, "Ban", reason=" "), 400)
+        self.assertEqual(change(self.b, "Ban"), 200)
+        self.assertEqual(change(self.a, "Make admin"), 403)
+        guest = self.app.test_client()
+        login = dict(username="2026002", password="classroom-demo")
+        self.assertEqual(self.send(guest, "account/login", **login).status_code, 403)
+        self.assertEqual(change(self.b, "Unban"), 200)
+        self.assertFalse(self.hub(self.c)["user"])
+        self.assertEqual(self.send(guest, "account/login", **login).status_code, 200)
+        self.assertEqual(change(self.a, "Remove admin", 1), 200)
+        self.assertEqual(change(self.b, "Ban"), 403)
+        log = self.a.get("/api/admin")
+        self.assertNotIn(b"password_hash", log.data)
+        self.assertEqual(len(log.json["history"]), 5)
+
+    def test_password_rotation(self):
+        other = self.app.test_client()
+        login = dict(username="2026000", password="classroom-demo")
+        self.send(other, "account/login", **login)
+        self.assertEqual(
+            self.send(
+                self.a, "password", current="oops", new="new-password"
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.send(
+                self.a, "password", current="classroom-demo", new="new-password"
+            ).status_code,
+            200,
+        )
+        self.assertFalse(self.hub(other)["user"])
+        self.assertTrue(self.hub(self.a)["user"])
+        self.assertEqual(self.send(other, "account/login", **login).status_code, 401)
+
     def test_match_before_and_after_and_capacity(self):
         self.send(self.b, "schedule/solo", **self.game)
         self.send(self.a, "schedule/game", **self.game)

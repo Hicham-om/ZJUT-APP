@@ -15,6 +15,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import campus
+import moderation
 from sample_data import seed
 
 ROOT = Path(__file__).resolve().parent
@@ -149,6 +150,7 @@ def create_app(folder=None, demo=True):
                 (title, body, number),
             )
     campus.register(app, db, uploaded_photo, CAMPUSES, CHINA)
+    moderation.register(app, db)
 
     @app.before_request
     def prepare():
@@ -158,20 +160,21 @@ def create_app(folder=None, demo=True):
             and request.headers.get("X-ZJUT-Request") != "1"
         ):
             abort(403, "Refresh the board and try again.")
-        if (
-            session.get("username")
-            and not db()
-            .execute("SELECT 1 FROM accounts WHERE owner=?", (session.get("owner"),))
-            .fetchone()
-        ):
-            session.clear()
+        g.role = None
+        if session.get("username"):
+            member = moderation.active(db())
+            if member:
+                g.role = member["role"]
+            else:
+                session.clear()
         if request.endpoint != "static" and "owner" not in session:
             session["owner"] = secrets.token_hex(24)
             session.permanent = True
         if (
             request.path.startswith("/api/")
             and not session.get("username")
-            and request.endpoint not in ("account", "hub", "board", "details")
+            and request.endpoint
+            not in ("account", "hub", "board", "details", "support")
         ):
             abort(401, "Sign in")
 
@@ -257,9 +260,11 @@ def create_app(folder=None, demo=True):
             abort(401, "Sign in")
         data = dict(row)
         del data["owner"], data["photo"]
-        profile = db().execute(
-            "SELECT name FROM profiles WHERE owner=?", (row["owner"],)
-        ).fetchone()
+        profile = (
+            db()
+            .execute("SELECT name FROM profiles WHERE owner=?", (row["owner"],))
+            .fetchone()
+        )
         data.update(
             mine=row["owner"] == session["owner"],
             name=profile["name"] if profile else None,
@@ -352,15 +357,26 @@ def create_app(folder=None, demo=True):
             abort(400, "Invalid ID")
         guest = session["owner"]
         owner = secrets.token_hex(24)
+        config = app.config.get("FOUNDER")
+        reserved = moderation.reserved(config, username)
+        if action == "register" and reserved:
+            abort(409)
         if action == "login":
             row = (
                 db()
                 .execute("SELECT * FROM accounts WHERE username=?", (username,))
                 .fetchone()
             )
+            if reserved:
+                row = moderation.founder_login(
+                    db(), config, username, password, owner, row
+                )
             if not row or not check_password_hash(row["password_hash"], password):
                 abort(401, "Check your username and password and try again.")
             owner, username = row["owner"], row["username"]
+            member = moderation.access(db(), owner)
+            if member["banned"]:
+                abort(403)
         try:
             with db():
                 if action == "register":
@@ -385,7 +401,11 @@ def create_app(folder=None, demo=True):
         except sqlite3.IntegrityError:
             abort(409, "That username is taken. Try another one.")
         session.clear()
-        session.update(owner=owner, username=username)
+        session.update(
+            owner=owner,
+            username=username,
+            epoch=member["epoch"] if action == "login" else 0,
+        )
         session.permanent = True
         return jsonify(ok=True)
 

@@ -7,6 +7,16 @@ if (!(Test-Path $python)) {
 }
 & $python -m pip install -r requirements-desktop.txt
 if ($LASTEXITCODE) { throw 'Dependency installation failed.' }
-& $python -m PyInstaller --noconfirm --onefile --windowed --noupx --name 'ZJUT APP' --icon 'static/zjut.ico' --add-data 'static:static' --add-data 'templates:templates' --add-data 'schema.sql:.' --add-data 'campus.sql:.' --copy-metadata PySide6_Essentials --copy-metadata PySide6_WebEngine --copy-metadata shiboken6 desktop.py
+if (Test-Path '.dev/cargo/bin/rustc.exe') {
+    $env:RUSTUP_HOME = "$PSScriptRoot\.dev\rustup"
+    $env:CARGO_HOME = "$PSScriptRoot\.dev\cargo"
+    $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
+}
+rustc.exe --edition=2021 --crate-type cdylib -O -C target-feature=+crt-static native/matchmaking.rs -o matchmaking.dll
+if ($LASTEXITCODE) { throw 'Native build failed.' }
+$extra = @()
+if (Test-Path '.dev/founder.json') { $extra = @('--add-data', '.dev/founder.json:.') }
+& $python -m PyInstaller --noconfirm --onefile --windowed --noupx --name 'ZJUT APP' --icon 'static/zjut.ico' --add-data 'static:static' --add-data 'templates:templates' --add-data 'schema.sql:.' --add-data 'campus.sql:.' --add-binary 'matchmaking.dll:.' @extra --copy-metadata PySide6_Essentials --copy-metadata PySide6_WebEngine --copy-metadata shiboken6 desktop.py
 if ($LASTEXITCODE) { throw 'Desktop build failed.' }
 Write-Output "Built $PSScriptRoot\dist\ZJUT APP.exe"
+

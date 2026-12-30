@@ -1,3 +1,21 @@
+CREATE TABLE IF NOT EXISTS support (
+ id INTEGER PRIMARY KEY, student TEXT NOT NULL, contact TEXT NOT NULL,
+ detail TEXT NOT NULL, created INTEGER NOT NULL, target TEXT REFERENCES accounts(owner),
+ closed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS access_control (
+ owner TEXT PRIMARY KEY REFERENCES accounts(owner),
+ role TEXT NOT NULL DEFAULT 'Student' CHECK(role IN ('Student','Admin','Founder')),
+ banned INTEGER NOT NULL DEFAULT 0 CHECK(banned IN (0,1)),
+ epoch INTEGER NOT NULL DEFAULT 0,
+ CHECK(role='Student' OR banned=0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS single_founder ON access_control(role) WHERE role='Founder';
+CREATE TABLE IF NOT EXISTS admin_events (
+ id INTEGER PRIMARY KEY, actor TEXT NOT NULL REFERENCES accounts(owner),
+ target TEXT NOT NULL REFERENCES accounts(owner), action TEXT NOT NULL,
+ reason TEXT NOT NULL, created INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS profiles (
  owner TEXT PRIMARY KEY REFERENCES accounts(owner),
  name TEXT NOT NULL, campus TEXT NOT NULL

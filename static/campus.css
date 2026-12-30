@@ -248,7 +248,7 @@ i {
   isolation: isolate;
   position: relative;
   overflow: hidden;
-  background: #e0f4e9;
+  background: rgb(var(--sky, 224 244 233));
   min-height: clamp(245px, 21vw, 280px);
   display: flex;
   align-items: center;
@@ -268,9 +268,9 @@ i {
 .hero:after {
   background: linear-gradient(
     90deg,
-    #e0f4e9 38%,
-    #e0f4e9ee 41%,
-    #e0f4e972 50%,
+    rgb(var(--sky, 224 244 233)) 38%,
+    rgb(var(--sky, 224 244 233) / 93%) 41%,
+    rgb(var(--sky, 224 244 233) / 45%) 50%,
     transparent 60%
   );
 }
@@ -828,8 +828,8 @@ html:lang(ru) .copy > p {
   .hero:after {
     background: linear-gradient(
       90deg,
-      #e0f4e9 36%,
-      #e0f4e9dd 48%,
+      rgb(var(--sky, 224 244 233)) 36%,
+      rgb(var(--sky, 224 244 233) / 87%) 48%,
       transparent 72%
     );
   }
@@ -911,8 +911,13 @@ html:lang(ru) .copy > p {
   }
   .hero:after {
     background:
-      linear-gradient(0deg, #e0f4e9 27%, transparent 49%),
-      linear-gradient(90deg, #e0f4e9 39%, #e0f4e9df 48%, transparent 78%);
+      linear-gradient(0deg, rgb(var(--sky, 224 244 233)) 27%, transparent 49%),
+      linear-gradient(
+        90deg,
+        rgb(var(--sky, 224 244 233)) 39%,
+        rgb(var(--sky, 224 244 233) / 87%) 48%,
+        transparent 78%
+      );
   }
   .copy {
     padding: 20px 14px 15px;
@@ -1095,8 +1100,8 @@ html:lang(ru) .copy > p {
   .market:after {
     background: linear-gradient(
       90deg,
-      #e0f4e9 42%,
-      #e0f4e9ee 47%,
+      rgb(var(--sky, 224 244 233)) 42%,
+      rgb(var(--sky, 224 244 233) / 93%) 47%,
       transparent 63%
     );
   }
@@ -1109,7 +1114,168 @@ html:lang(ru) .copy > p {
   }
   .hero:after {
     background:
-      linear-gradient(0deg, #e0f4e9 27%, transparent 49%),
-      linear-gradient(90deg, #e0f4e9 39%, #e0f4e9ef 50%, transparent 81%);
+      linear-gradient(0deg, rgb(var(--sky, 224 244 233)) 27%, transparent 49%),
+      linear-gradient(
+        90deg,
+        rgb(var(--sky, 224 244 233)) 39%,
+        rgb(var(--sky, 224 244 233) / 94%) 50%,
+        transparent 81%
+      );
   }
+}
+.round.staff,
+.stats {
+  color: #076447;
+  background: #e2f6ed;
+}
+.stats {
+  padding: 12px 15px;
+  border-radius: 10px;
+}
+.members {
+  max-height: 45vh;
+  overflow: auto;
+}
+.member {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid #e0eae4;
+  padding: 12px 0;
+  font-size: 15px;
+}
+.member > div {
+  flex: 1 1 145px;
+}
+.member button {
+  font-size: 14px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  color: #076447;
+  background: #e9f7ef;
+}
+.member button.blockUser {
+  color: #aa3835;
+  background: #fff1ed;
+}
+.member button:hover {
+  filter: brightness(0.95);
+}
+@media (max-width: 490px) {
+  .actions .staff {
+    display: none;
+  }
+}
+
+:root[data-season="Winter"] {
+  --sky: 222 241 255;
+  --green: #146698;
+  --deep: #143e61;
+  --ink: #152e47;
+  --mint: #e2f3ff;
+  --line: #d7e4ee;
+  --muted: #546878;
+  --accent: #247bb5;
+  background: #f5faff;
+}
+:root[data-season="Summer"] {
+  --sky: 255 242 192;
+  --green: #006b70;
+  --deep: #114e4b;
+  --mint: #d9f6ee;
+  --accent: #d27d00;
+  background: #fffdf6;
+}
+:root[data-season="Autumn"] {
+  --sky: 254 232 206;
+  --green: #98431d;
+  --deep: #602909;
+  --mint: #ffedde;
+  --accent: #b64b17;
+  background: #fffaf5;
+}
+:root[data-season="Spring"] {
+  --accent: #bf5080;
+}
+.copy,
+.uni,
+h1 {
+  color: var(--deep);
+}
+.avatar,
+.round.staff,
+.stats,
+.round:hover,
+.title .round,
+.entry:hover,
+.soft:hover {
+  background: var(--mint);
+  color: var(--deep);
+}
+.rays {
+  color: var(--accent);
+  stroke-width: 2.4;
+}
+.snow {
+  position: absolute;
+  inset: 0;
+  inset-inline-start: 54%;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 18%,
+    #000 90%,
+    transparent
+  );
+}
+.snow span {
+  position: absolute;
+  background: #fff;
+  aspect-ratio: 1;
+  border-radius: 100%;
+  box-shadow: 0 0 5px #fff9;
+  animation: drift 9s linear infinite;
+}
+@keyframes drift {
+  from {
+    transform: translate(-9px, -48px);
+    opacity: 0;
+  }
+  25%,
+  70% {
+    opacity: 0.9;
+  }
+  to {
+    transform: translate(14px, 58px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snow span {
+    animation: none;
+  }
+}
+.prefs {
+  margin-top: 14px;
+}
+.prefs label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.prefs select {
+  width: 56%;
+}
+.supportBox summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--green);
+}
+.ticket {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line);
 }

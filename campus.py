@@ -5,7 +5,8 @@ import re
 import time
 from datetime import datetime, timedelta
 
-from flask import abort, request, send_file, session
+from flask import abort, g, request, send_file, session
+import matchmaking
 
 SPORTS = [
     "Football",
@@ -104,19 +105,27 @@ def alert(conn, owner, event, kind, target, label):
 def match(conn):
     rows = conn.execute(
         """
-       SELECT r.id rid,r.owner,g.id gid,g.sport FROM requests r JOIN games g
+       SELECT r.id rid,r.owner,g.id gid,g.sport,a.rowid person,g.start,g.finish FROM requests r JOIN accounts a ON a.owner=r.owner JOIN games g
          ON g.campus=r.campus AND lower(r.sport)=lower(g.sport)
          AND (r.level=g.level OR r.level='Any level' OR g.level='Any level')
          AND r.start<=g.start AND r.finish>=g.finish
        WHERE NOT g.cancelled AND g.start>? AND g.host!=r.owner AND g.sample IS NULL
          AND g.initial+(SELECT count(*) FROM players WHERE game=g.id)<g.capacity
-         AND NOT EXISTS (SELECT 1 FROM games h LEFT JOIN players p ON p.game=h.id
-             WHERE (h.host=r.owner OR p.owner=r.owner) AND NOT h.cancelled
-             AND h.finish>g.start AND h.start<g.finish)
        """,
         (now(),),
     ).fetchall()
-    for r in rows:
+    if not rows:
+        return
+    busy = conn.execute(
+        """SELECT a.rowid, g.start, g.finish FROM games g
+        JOIN accounts a ON a.owner=g.host WHERE NOT g.cancelled AND g.finish>?
+        UNION ALL SELECT a.rowid,g.start,g.finish FROM players p JOIN games g ON g.id=p.game
+        JOIN accounts a ON a.owner=p.owner WHERE NOT g.cancelled AND g.finish>?""",
+        (now(), now()),
+    ).fetchall()
+    for r, blocked in zip(rows, matchmaking.conflicts(rows, busy)):
+        if blocked:
+            continue
         if conn.execute(
             "INSERT OR IGNORE INTO invites VALUES(?,?)", (r["rid"], r["gid"])
         ).rowcount:
@@ -194,6 +203,7 @@ def register(app, db, upload, campuses, zone):
         if mine:
             user = dict(one("SELECT name,campus FROM profiles WHERE owner=?", (me(),)))
             user["student"] = mine
+            user["role"] = g.role
         games = rows(
             """SELECT g.id,sport,g.campus,location,start,finish,level,capacity,notes,sample,cancelled,
              host=? mine,name, initial+(SELECT count(*) FROM players WHERE game=g.id) AS occupied,

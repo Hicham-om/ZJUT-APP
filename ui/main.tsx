@@ -29,6 +29,12 @@ import {
   LogOut,
   ChevronRight,
   SlidersHorizontal,
+  ShieldCheck,
+  Snowflake,
+  Sun,
+  Leaf,
+  Flower2,
+  LifeBuoy,
 } from "lucide-react";
 import { languages, names, translator } from "./i18n";
 
@@ -88,8 +94,38 @@ type Room = {
   resolved: boolean;
   initiator: boolean;
 };
+type Member = {
+  username: string;
+  name: string;
+  campus: string;
+  role: string;
+  banned: number;
+};
+type Directory = {
+  tickets?: {
+    id: number;
+    student: string;
+    holder?: string;
+    contact: string;
+    detail: string;
+    created: number;
+  }[];
+  users: Member[];
+  history: {
+    actor: string;
+    target: string;
+    action: string;
+    reason: string;
+    created: number;
+  }[];
+};
 type Hub = {
-  user?: { name: string; campus: string; student: string };
+  user?: {
+    name: string;
+    campus: string;
+    student: string;
+    role: string;
+  };
   games: Game[];
   listings: Item[];
   requests: Game[];
@@ -169,7 +205,38 @@ async function api<T = unknown>(path: string, data?: Data): Promise<T> {
   return result;
 }
 function App() {
-  const [lang, setLang] = state(document.cookie.match(/(?:^|; )zjut_lang=([a-zA-Z-]+)/)?.[1] || localStorage.getItem("zut-language") || "en"),
+  const themes = ["Automatic", "Winter", "Spring", "Summer", "Autumn"];
+  const [theme, chooseTheme] = state(
+    document.cookie.match(/(?:^|; )zjut_theme=([A-Za-z]+)/)?.[1] || "Automatic",
+  );
+  const season =
+    theme === "Automatic"
+      ? themes[
+          1 +
+            Math.floor(
+              ((new Date(Date.now() + 28800000).getUTCMonth() + 1) % 12) / 3,
+            )
+        ]
+      : theme;
+  const SeasonIcon =
+    (
+      {
+        Winter: Snowflake,
+        Spring: Flower2,
+        Summer: Sun,
+        Autumn: Leaf,
+      } as Record<string, typeof Sun>
+    )[season] || Leaf;
+  effect(() => {
+    document.documentElement.dataset.season = season;
+    document.cookie =
+      "zjut_theme=" + theme + "; Path=/; Max-Age=31536000; SameSite=Strict";
+  }, [theme, season]);
+  const [lang, setLang] = state(
+      document.cookie.match(/(?:^|; )zjut_lang=([a-zA-Z-]+)/)?.[1] ||
+        localStorage.getItem("zut-language") ||
+        "en",
+    ),
     t = translator(lang);
   const [hub, setHub] = state<Hub>({
     games: [],
@@ -179,6 +246,27 @@ function App() {
     alerts: [],
   });
   const { user, games, listings, rooms, alerts, requests } = hub;
+  const staff = user?.role === "Founder" || user?.role === "Admin";
+  const [directory, setDirectory] = state<Directory>({
+      users: [],
+      history: [],
+    }),
+    [term, setTerm] = state(""),
+    [review, setReview] = state<{ member: Member; act: string } | null>(null);
+  function dashboard() {
+    run(async () => {
+      setDirectory(await api<Directory>("admin"));
+      setTerm("");
+      setReview(null);
+      open("Admin dashboard");
+    });
+  }
+  effect(() => {
+    if (!staff && name === "Admin dashboard") {
+      setDirectory({ users: [], history: [] });
+      close();
+    }
+  }, [user?.role]);
   const [page, setPage] = state<Kind>("game"),
     [tab, setTab] = state("browse"),
     [campus, setCampus] = state(""),
@@ -253,7 +341,10 @@ function App() {
   async function refresh() {
     const id = ++hubSeq.current;
     const result = await api<Hub>("hub");
-    if (id === hubSeq.current) setHub(result);
+    if (id === hubSeq.current) {
+      if (user && !result.user) location.reload();
+      else setHub(result);
+    }
     return result;
   }
   async function fetchPosts(append = false) {
@@ -350,7 +441,8 @@ function App() {
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.documentElement.lang = lang;
     localStorage.setItem("zut-language", lang);
-    document.cookie = "zjut_lang="+lang+"; Path=/; Max-Age=31536000; SameSite=Strict";
+    document.cookie =
+      "zjut_lang=" + lang + "; Path=/; Max-Age=31536000; SameSite=Strict";
   }, [lang]);
   effect(() => {
     refresh().catch(failure);
@@ -504,6 +596,8 @@ function App() {
             {profile ? (
               <p>
                 <bdi>{user?.student}</bdi>
+                {" · "}
+                {t(user?.role || "Student")}
               </p>
             ) : (
               <>
@@ -555,6 +649,29 @@ function App() {
             if (resume) resume();
             else if (!profile) reset();
           },
+        )}
+        <div className="prefs">
+          {choose("theme", "Theme", themes, theme, chooseTheme)}
+        </div>
+        <button className="plain wide" onClick={() => open("Contact support")}>
+          <LifeBuoy />
+          {t("Contact support")}
+        </button>
+        {profile && (
+          <>
+            {staff && (
+              <button className="plain wide" onClick={dashboard}>
+                <ShieldCheck />
+                {t("Admin dashboard")}
+              </button>
+            )}
+            <button
+              className="plain wide"
+              onClick={() => open("Change password")}
+            >
+              {t("Change password")}
+            </button>
+          </>
         )}
         {profile ? (
           <button
@@ -1116,7 +1233,240 @@ function App() {
       </>
     );
   }
+  function manage() {
+    const { users, history } = directory;
+    if (review) {
+      const { member, act } = review;
+      return form(
+        act,
+        <>
+          <strong>
+            {member.name} · <bdi>{member.username}</bdi>
+          </strong>
+          {["Ban", "Unban"].includes(act) ? (
+            input("reason", "Reason", "text", "", { maxLength: 160 })
+          ) : (
+            <p>{t("Admins can ban and unban students.")}</p>
+          )}
+          <button
+            className="outline"
+            type="button"
+            onClick={() => {
+              setReview(null);
+              setError("");
+            }}
+          >
+            {t("Cancel")}
+          </button>
+        </>,
+        async (data) => {
+          data.set("username", member.username);
+          data.set("action", act);
+          await api("admin/action", data);
+          setDirectory(await api<Directory>("admin"));
+          setReview(null);
+          setError("");
+          say("Done");
+        },
+      );
+    }
+    return (
+      <div className="stack">
+        <div className="stats">
+          <b>{t(user!.role)}</b> · {users.length} {t("Accounts")} ·{" "}
+          {users.filter((m) => m.banned).length} {t("Banned")}
+        </div>
+        <details className="supportBox" open={!!directory.tickets?.length}>
+          <summary>
+            {t("ID requests")} ({directory.tickets?.length || 0})
+          </summary>
+          {directory.tickets?.map((x) => {
+            const handle = async (act: string, data = new FormData()) => {
+              data.set("ticket", String(x.id));
+              data.set("action", act);
+              const res = await api<{ id?: number }>("admin/support", data);
+              if (res.id) {
+                await refresh();
+                open("room", res.id);
+                return;
+              }
+              setDirectory(await api<Directory>("admin"));
+              setError("");
+              say("Done");
+            };
+            return (
+              <div className="ticket stack" key={x.id}>
+                <b>
+                  #{x.id} · <bdi>{x.student}</bdi>{" "}
+                  {x.holder && " · " + x.holder}
+                </b>
+                <p>{x.detail}</p>
+                <small>
+                  {t("Contact")} · <bdi>{x.contact}</bdi>
+                </small>
+                {x.holder && (
+                  <>
+                    <button
+                      className="outline"
+                      disabled={busy}
+                      onClick={() => run(() => handle("Contact holder"))}
+                    >
+                      {t("Contact holder")}
+                    </button>
+                    {form(
+                      "Correct ID",
+                      <>
+                        {input(
+                          "new",
+                          "Correct ID for the current holder",
+                          "text",
+                          "",
+                          {
+                            pattern: "[A-Za-z0-9]{4,24}",
+                            dir: "ltr",
+                            maxLength: 24,
+                          },
+                        )}
+                        <label className="row">
+                          <input
+                            type="checkbox"
+                            required
+                            name="verified"
+                            value="yes"
+                          />
+                          {t("I verified both identities and the new ID.")}
+                        </label>
+                      </>,
+                      (data) => handle("Correct ID", data),
+                    )}
+                  </>
+                )}
+                <button
+                  className="plain"
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm(t("Are you sure?")))
+                      run(() => handle("Close request"));
+                  }}
+                >
+                  {t("Close request")}
+                </button>
+              </div>
+            );
+          })}
+        </details>
+        <input
+          type="search"
+          placeholder={t("Name or student ID")}
+          aria-label={t("Name or student ID")}
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+        />
+        <div className="members">
+          {users
+            .filter((m) =>
+              (m.name + " " + m.username)
+                .toLowerCase()
+                .includes(term.trim().toLowerCase()),
+            )
+            .map((m) => {
+              const ops: string[] = [];
+              if (m.role === "Student") ops.push(m.banned ? "Unban" : "Ban");
+              if (user?.role === "Founder" && m.role !== "Founder" && !m.banned)
+                ops.unshift(m.role === "Admin" ? "Remove admin" : "Make admin");
+              return (
+                <div className="member" key={m.username}>
+                  <div>
+                    <b>{m.name}</b> · {t(m.banned ? "Banned" : m.role)}
+                    <br />
+                    <small>
+                      <bdi>{m.username}</bdi> · {t(m.campus)}
+                    </small>
+                  </div>
+                  {ops.map((act) => (
+                    <button
+                      key={act}
+                      className={act === "Ban" ? "blockUser" : ""}
+                      onClick={() => {
+                        setReview({ member: m, act });
+                        if (dialog.current) dialog.current.scrollTop = 0;
+                      }}
+                    >
+                      {t(act)}
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+        </div>
+        <strong>{t("Recent changes")}</strong>
+        {history.map((h, i) => (
+          <div key={i}>
+            <bdi>{h.actor}</bdi> · {t(h.action)}
+            {h.actor !== h.target && (
+              <>
+                {" "}
+                · <bdi>{h.target}</bdi>
+              </>
+            )}
+            <br />
+            <small>
+              {date(h.created)} {clock(h.created)}{" "}
+              {h.reason && " · " + h.reason}
+            </small>
+          </div>
+        ))}
+        <small>{t("Only accounts on this device are affected.")}</small>
+      </div>
+    );
+  }
   function dialogBody() {
+    if (name === "Contact support")
+      return form(
+        "Send request",
+        <>
+          <small>
+            {t(
+              "ID already taken? Staff on this device can review your request. Never send passwords or ID photos.",
+            )}
+          </small>
+          {input("student", "Student ID", "text", user?.student || "", {
+            maxLength: 24,
+            pattern: "[A-Za-z0-9]{4,24}",
+            dir: "ltr",
+          })}
+          {input("contact", "Email or WeChat", "text", "", { maxLength: 100 })}
+          <label>
+            {t("What happened?")}
+            <textarea required name="detail" maxLength={400} rows={4} />
+          </label>
+        </>,
+        async (data) => {
+          await api("support", data);
+          open("Request sent");
+        },
+      );
+    if (name === "Request sent")
+      return (
+        <p>{t("Staff can now contact you using the details you provided.")}</p>
+      );
+    if (name === "Change password")
+      return form(
+        "Change password",
+        <>
+          {input("current", "App password", "password", "", {
+            autoComplete: "current-password",
+            maxLength: 128,
+          })}
+          {input("new", "New password", "password", "", {
+            minLength: 8,
+            maxLength: 128,
+            autoComplete: "new-password",
+          })}
+        </>,
+        (data) => action("password", data),
+      );
+    if (name === "Admin dashboard" && staff) return manage();
     if (["Sign in", "Register", "Profile"].includes(name)) return account();
     if (name === "Host a game" || name === "Find a match") return gameForm();
     if (name === "game" && selected) return gameDetail(selected);
@@ -1238,6 +1588,16 @@ function App() {
             ))}
           </nav>
           <div className="actions">
+            {staff && (
+              <button
+                className="round staff"
+                title={t("Admin dashboard")}
+                aria-label={t("Admin dashboard")}
+                onClick={dashboard}
+              >
+                <ShieldCheck />
+              </button>
+            )}
             <label className="lang">
               <Globe2 />
               <span>{lang.split("-")[0].toUpperCase()}</span>
@@ -1294,6 +1654,22 @@ function App() {
       </header>
       <main className="wrap">
         <section className={page === "listing" ? "hero market" : "hero"}>
+          {season === "Winter" && (
+            <div className="snow" aria-hidden="true">
+              {Array.from({ length: 29 }, (_, i) => (
+                <span
+                  key={i}
+                  style={{
+                    left: ((i * 41) % 101) + "%",
+                    top: ((i * 29) % 97) + "%",
+                    animationDelay: -i * 0.67 + "s",
+                    animationDuration: 6 + (i % 7) + "s",
+                    width: 2 + (i % 5),
+                  }}
+                />
+              ))}
+            </div>
+          )}
           <div className="copy">
             <p className="uni">
               <MapPin />
@@ -1307,15 +1683,7 @@ function App() {
                     ? "Lost & Found"
                     : "Campus Marketplace",
               )}
-              <svg viewBox="0 0 40 40" className="rays">
-                <path
-                  d="M5 18Q6 8 9 4M15 24Q22 14 29 11M20 33L35 31"
-                  fill="none"
-                  stroke="#eda829"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                />
-              </svg>
+              <SeasonIcon className="rays" aria-label={t(season)} />
             </h1>
             {game ? (
               <>
