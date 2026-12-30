@@ -65,7 +65,6 @@ svg {
   flex: none;
 }
 button:focus-visible,
-.select:focus-within,
 .lang:focus-within,
 input:focus,
 select:focus,
@@ -167,7 +166,6 @@ nav [aria-current]:after,
 }
 .round:hover,
 .outline:hover,
-.select:hover,
 .title .round,
 .entry:hover {
   background: #eff6f1;
@@ -203,12 +201,10 @@ i {
 .lang {
   margin-inline-end: 6px;
 }
-.lang svg:last-of-type,
-.select svg:last-of-type {
+.lang svg:last-of-type {
   width: 15px;
 }
-.lang select,
-.select select {
+.lang select {
   position: absolute;
   inset: 0;
   opacity: 0;
@@ -352,17 +348,134 @@ h1 {
   font-size: 17px;
   letter-spacing: -0.02em;
 }
+.filters {
+  flex-wrap: wrap;
+}
 .select {
+  --inset: 13px;
+  --gap: 9px;
+  min-width: 0;
+  color: var(--ink);
+}
+.select select {
+  appearance: none;
+  field-sizing: content;
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
   background: white;
   border: 1px solid var(--line);
-  padding: 0 13px;
+  padding: 0 calc(var(--inset) + 17px + var(--gap));
   min-height: 40px;
   border-radius: 10px;
-  gap: 9px;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 .select svg {
+  position: absolute;
+  pointer-events: none;
+  inset-inline-start: var(--inset);
   width: 17px;
   color: var(--muted);
+}
+.select svg:last-child {
+  inset-inline: auto var(--inset);
+  width: 15px;
+  transition: transform 0.16s;
+}
+.select[data-filtered="true"] select {
+  color: var(--deep);
+  background: var(--mint);
+  border-color: color-mix(in srgb, var(--green) 30%, white);
+}
+.select:hover select,
+.select:has(select:open) select {
+  border-color: var(--green);
+}
+.select select:focus {
+  outline: none;
+}
+.select select:focus-visible,
+.select select:open {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 16%, transparent);
+}
+.select:is(:hover, [data-filtered="true"], :has(select:open)) svg {
+  color: var(--green);
+}
+.select select:open + svg {
+  transform: rotate(180deg);
+}
+@supports (appearance: base-select) {
+  .select select,
+  .select select::picker(select) {
+    appearance: base-select;
+  }
+  .select select {
+    align-items: center;
+  }
+  .select select::picker-icon {
+    display: none;
+  }
+  .select select::picker(select) {
+    position-area: block-end span-inline-end;
+    position-try-order: normal;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+    font: inherit;
+    color: var(--ink);
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 5px;
+    margin-block: 7px;
+    min-inline-size: max(anchor-size(width), 184px);
+    max-block-size: min(335px, 47vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+    box-shadow:
+      0 10px 30px #122c421a,
+      0 2px 6px #122c420a;
+  }
+  .select option {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 38px;
+    padding: 8px 11px;
+    border-radius: 9px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    font-weight: 750;
+    color: var(--green);
+  }
+  .select option:hover {
+    background: color-mix(in srgb, var(--mint) 55%, white);
+  }
+  .select option:checked {
+    color: var(--deep);
+    background: var(--mint);
+    font-weight: 680;
+  }
+  .select option:checked:focus-visible {
+    outline: none;
+  }
+  .select option:focus-visible:not(:checked) {
+    outline: 2px solid var(--green);
+    outline-offset: -2px;
+  }
 }
 .grid {
   display: grid;
@@ -792,8 +905,8 @@ html:lang(ru) .copy > p {
     gap: 7px;
   }
   .select {
-    padding: 0 10px;
-    gap: 6px;
+    --inset: 10px;
+    --gap: 6px;
   }
   .tabs {
     gap: 16px;
@@ -845,9 +958,6 @@ html:lang(ru) .copy > p {
   }
   .tools {
     margin: 17px 0;
-  }
-  .filters {
-    flex-wrap: wrap;
   }
 }
 @media (max-width: 680px) {
@@ -984,15 +1094,11 @@ html:lang(ru) .copy > p {
     grid-template-columns: 1fr 1fr;
   }
   .select {
-    min-width: 0;
     font-size: 13px;
-    min-height: 37px;
   }
-  .select span {
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .select select {
+    width: 100%;
+    min-height: 37px;
   }
   .select svg {
     width: 15px;

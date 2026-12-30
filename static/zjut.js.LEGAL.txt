@@ -63,6 +63,7 @@ lucide-react/dist/esm/defaultAttributes.js:
 lucide-react/dist/esm/shared/src/utils/hasA11yProp.js:
 lucide-react/dist/esm/Icon.js:
 lucide-react/dist/esm/createLucideIcon.js:
+lucide-react/dist/esm/icons/arrow-down-wide-narrow.js:
 lucide-react/dist/esm/icons/arrow-left.js:
 lucide-react/dist/esm/icons/bell.js:
 lucide-react/dist/esm/icons/bookmark.js:
@@ -73,6 +74,7 @@ lucide-react/dist/esm/icons/chevron-right.js:
 lucide-react/dist/esm/icons/clock-3.js:
 lucide-react/dist/esm/icons/earth.js:
 lucide-react/dist/esm/icons/flower-2.js:
+lucide-react/dist/esm/icons/layout-grid.js:
 lucide-react/dist/esm/icons/leaf.js:
 lucide-react/dist/esm/icons/life-buoy.js:
 lucide-react/dist/esm/icons/log-out.js:

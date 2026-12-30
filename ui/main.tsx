@@ -29,6 +29,8 @@ import {
   LogOut,
   ChevronRight,
   SlidersHorizontal,
+  LayoutGrid,
+  ArrowDownWideNarrow,
   ShieldCheck,
   Snowflake,
   Sun,
@@ -500,10 +502,18 @@ function App() {
     set: (v: string) => void,
     all = true,
   ) => (
-    <label className="select">
-      {label === "All campuses" ? <MapPin /> : <SlidersHorizontal />}
-      <span>{t(value || label)}</span>
-      <ChevronDown />
+    <label className="select" data-filtered={!!value && value !== label}>
+      {label === "All campuses" ? (
+        <MapPin />
+      ) : label === "All sports" ? (
+        <Trophy />
+      ) : label === "All categories" ? (
+        <LayoutGrid />
+      ) : !all ? (
+        <ArrowDownWideNarrow />
+      ) : (
+        <SlidersHorizontal />
+      )}
       <select
         value={value}
         aria-label={t(label)}
@@ -516,6 +526,7 @@ function App() {
           </option>
         ))}
       </select>
+      <ChevronDown />
     </label>
   );
   function input(
