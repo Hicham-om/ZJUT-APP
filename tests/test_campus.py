@@ -43,18 +43,19 @@ class CampusTest(unittest.TestCase):
 
     def test_support_and_fresh_founder(self):
         import hashlib
+
         from werkzeug.security import generate_password_hash
 
-        self.app.config["FOUNDER"] = dict(
-            salt="demo",
-            id=hashlib.sha256(b"demo|12345678").hexdigest(),
-            verifier=generate_password_hash("demo-foundation"),
-            name="Lin",
-            campus="Pingfeng",
-        )
+        self.app.config["FOUNDER"] = {
+            "salt": "demo",
+            "id": hashlib.sha256(b"demo|12345678").hexdigest(),
+            "verifier": generate_password_hash("demo-foundation"),
+            "name": "Lin",
+            "campus": "Pingfeng",
+        }
         staff = self.app.test_client()
         guest = self.app.test_client()
-        login = dict(username="12345678", password="demo-foundation")
+        login = {"username": "12345678", "password": "demo-foundation"}
         self.assertEqual(
             self.send(
                 staff, "account/register", name="Fake", campus="Pingfeng", **login
@@ -127,13 +128,16 @@ class CampusTest(unittest.TestCase):
         self.assertFalse(staff.get("/api/admin").json["tickets"])
 
     def test_native_matches_reference(self):
-        import matchmaking, random
+        import random
         from unittest.mock import patch
+
+        import matchmaking
 
         rng = random.Random(324)
         busy = [(rng.randrange(9), x, x + rng.randrange(1, 20)) for x in range(200)]
         games = [
-            dict(person=rng.randrange(11), start=x, finish=x + 1) for x in range(400)
+            {"person": rng.randrange(11), "start": x, "finish": x + 1}
+            for x in range(400)
         ]
         result = matchmaking.conflicts(games, busy)
         with patch.object(matchmaking, "native", None):
@@ -141,15 +145,16 @@ class CampusTest(unittest.TestCase):
 
     def test_permissions(self):
         import hashlib
+
         from werkzeug.security import generate_password_hash
 
-        self.app.config["FOUNDER"] = dict(
-            salt="demo",
-            id=hashlib.sha256(b"demo|2026000").hexdigest(),
-            verifier=generate_password_hash("classroom-demo"),
-            name="Lin",
-            campus="Pingfeng",
-        )
+        self.app.config["FOUNDER"] = {
+            "salt": "demo",
+            "id": hashlib.sha256(b"demo|2026000").hexdigest(),
+            "verifier": generate_password_hash("classroom-demo"),
+            "name": "Lin",
+            "campus": "Pingfeng",
+        }
 
         def change(user, act, n=2, reason="Test"):
             return self.send(
@@ -181,7 +186,7 @@ class CampusTest(unittest.TestCase):
         self.assertEqual(change(self.b, "Ban"), 200)
         self.assertEqual(change(self.a, "Make admin"), 403)
         guest = self.app.test_client()
-        login = dict(username="2026002", password="classroom-demo")
+        login = {"username": "2026002", "password": "classroom-demo"}
         self.assertEqual(self.send(guest, "account/login", **login).status_code, 403)
         self.assertEqual(change(self.b, "Unban"), 200)
         self.assertFalse(self.hub(self.c)["user"])
@@ -194,7 +199,7 @@ class CampusTest(unittest.TestCase):
 
     def test_password_rotation(self):
         other = self.app.test_client()
-        login = dict(username="2026000", password="classroom-demo")
+        login = {"username": "2026000", "password": "classroom-demo"}
         self.send(other, "account/login", **login)
         self.assertEqual(
             self.send(

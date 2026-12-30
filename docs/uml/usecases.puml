@@ -1,0 +1,33 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontSize 16
+left to right direction
+actor "Student" as S
+actor "Applicant" as G
+actor "Admin" as A
+actor "Founder" as F
+rectangle "ZJUT APP" {
+usecase "Request ID support" as help
+usecase "Host or join a game" as game
+usecase "Report a missing item" as report
+usecase "List an item for sale" as offer
+usecase "Message an author" as msg
+usecase "Review a disputed ID" as review
+usecase "Ban or unban a student" as ban
+usecase "Manage admin roles" as roles
+}
+G -- help
+S -- game
+S -- report
+S -- offer
+S -- msg
+A -- review
+A -- ban
+F -- roles
+F --|> A
+A --|> S
+@enduml

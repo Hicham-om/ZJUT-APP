@@ -1,0 +1,54 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontSize 16
+hide circle
+hide methods
+class Account {
+  owner
+  username
+  password_hash
+}
+class Profile {
+  name
+  campus
+}
+class Game {
+  sport
+  start
+  finish
+  capacity
+}
+class Membership {
+  game
+  owner
+}
+class Listing {
+  seller
+  price_fen
+}
+class Report {
+  owner
+  kind
+  resolved
+}
+class Message {
+  author
+  body
+}
+class Room {
+  kind
+  target
+}
+Account "1" -- "1" Profile
+Account "1" -- "0..*" Game : hosts
+Game "1" -- "0..*" Membership
+Account "1" -- "0..*" Membership
+Account "1" -- "0..*" Listing
+Account "1" -- "0..*" Report
+Account "1" -- "0..*" Message : writes
+Room "1" -- "0..*" Message
+@enduml

@@ -1,10 +1,11 @@
 """Generate a local-only release configuration."""
 
+import hashlib
+import json
+import secrets
 from getpass import getpass
 from pathlib import Path
-import secrets
-import json
-import hashlib
+
 from werkzeug.security import generate_password_hash
 
 
@@ -21,13 +22,15 @@ def configure(student, name, campus, password):
     target.parent.mkdir(exist_ok=True)
     target.write_text(
         json.dumps(
-            dict(
-                salt=salt,
-                id=hashlib.sha256((salt + "|" + student.lower()).encode()).hexdigest(),
-                verifier=generate_password_hash(password, method="scrypt:65536:8:1"),
-                name=name,
-                campus=campus,
-            )
+            {
+                "salt": salt,
+                "id": hashlib.sha256(
+                    (salt + "|" + student.lower()).encode()
+                ).hexdigest(),
+                "verifier": generate_password_hash(password, method="scrypt:65536:8:1"),
+                "name": name,
+                "campus": campus,
+            }
         ),
         encoding="utf-8",
     )

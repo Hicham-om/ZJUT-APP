@@ -1,0 +1,25 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontSize 16
+start
+:Open ZJUT APP;
+if (ID already taken?) then (yes)
+  :Submit a support request;
+  :Staff check both identities;
+  if (Verified and new ID unused?) then (yes)
+    :Correct the ID and end old sessions;
+  else (no)
+    :Keep both accounts unchanged;
+    stop
+  endif
+else (no)
+endif
+:Register or sign in;
+:Choose an activity, report or listing;
+:Open a conversation;
+stop
+@enduml

@@ -1,0 +1,32 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontSize 16
+start
+:Host posts a game or player posts availability;
+:SQL filters by sport, campus, level, time and space;
+if (Any candidates?) then (yes)
+  :Rust compares existing bookings;
+  if (Free for the full game?) then (yes)
+    :Save invitation and notify player;
+    if (Player accepts?) then (yes)
+      :Recheck space and schedule in a transaction;
+      if (Still eligible?) then (yes)
+        :Save membership and notify the host;
+      else (no)
+        :Report a conflict;
+      endif
+    else (no)
+      :Leave the spot open;
+    endif
+  else (no)
+    :Skip conflicting games;
+  endif
+else (no)
+  :Keep the availability request;
+endif
+stop
+@enduml

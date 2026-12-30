@@ -1,0 +1,28 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontSize 16
+hide footbox
+actor Sam
+participant "React" as UI
+participant "Flask" as App
+database SQLite
+Sam -> UI: Join game
+UI -> App: POST /api/games/1/join
+App -> SQLite: BEGIN IMMEDIATE
+App -> SQLite: Read roster and booked times
+SQLite --> App: Capacity and schedule
+alt Space available and time free
+App -> SQLite: Add player and alerts
+App -> SQLite: COMMIT
+App --> UI: 200 OK
+UI --> Sam: Show team of ten
+else Full or time conflict
+App -> SQLite: ROLLBACK
+App --> UI: 409 Conflict
+UI --> Sam: Explain why joining failed
+end
+@enduml

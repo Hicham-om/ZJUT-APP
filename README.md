@@ -6,6 +6,14 @@ A local student project for Zhejiang University of Technology. It has three sect
 
 [Lost and Found](docs/lost.png) · [Marketplace](docs/market.png) · [中文](docs/chinese.png) · [العربية](docs/arabic.png) · [Русский](docs/russian.png)
 
+## Software Engineering Lab
+
+- [Animated PowerPoint with presenter notes](presentation/ZJUT-APP.pptx)
+- [Speaking script, live demo and technical questions](presentation/Speaking-script.md)
+- [Editable team report with student IDs left blank](presentation/ZJUT-APP-Report.docx)
+- [Template requirements and verification results](docs/requirements.md)
+- [Editable PlantUML source diagrams](docs/uml)
+
 ## Run on Windows
 
 Download **ZJUT-APP.exe** from the [Windows release](https://github.com/Hicham-om/ZJUT-APP/releases/latest) or copy the single executable from a classmate. Double-click it on 64-bit Windows 10 or 11. The desktop window includes Python, Qt WebEngine, the interface, SQLite and photos. The first launch may take a few seconds to unpack. No terminal or separate browser is required. This classroom build is unsigned.

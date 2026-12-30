@@ -1,0 +1,20 @@
+@startuml
+!pragma layout smetana
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontSize 16
+left to right direction
+actor Student
+rectangle "Windows laptop" {
+  component "React interface\nin a Qt window" as ui
+  component "Python and Flask\npermissions and validation" as api
+  component "Rust\nschedule checks" as rust
+  database "SQLite\nlocal records" as db
+}
+Student --> ui
+ui --> api : form
+api --> db : SQL
+api --> rust : time slots
+@enduml
