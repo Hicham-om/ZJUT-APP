@@ -22,9 +22,9 @@ Every Windows user has their own database under `%LOCALAPPDATA%\ZJUT APP\instanc
 
 ### Founder and student support
 
-The 1.1 Windows release recognizes the designated founder through **Sign in** on each fresh installation. Use the shield or **Profile → Admin dashboard**. The founder grants or removes admin access. Staff can ban and unban students with a reason. Each change is recorded locally. The founder and admins are protected from bans. Remove a moderator's role before banning the account.
+The public Windows release contains no founder credentials. On a fresh installation, choose **Sign in → Register** to create a student account. Existing accounts and roles on this Windows profile continue to work. The presentation and report describe a classroom build with a designated founder.
 
-The release includes a salted ID fingerprint, founder display name, default campus and scrypt password verifier. These can be extracted and guesses can be checked offline. Use dedicated classroom credentials. Changing the password under **Profile** affects only the current database. Replacing the portable verifier requires a new build. A conflicting older account with a different password cannot be silently taken over. This is a private demo. Anyone with local file access could change local roles or read SQLite data.
+On a configured installation, staff can open the shield or **Profile → Admin dashboard**. The founder manages admin access. Staff can ban and unban students with a reason. The app records changes locally. Support requests only reach staff using that same database. Anyone with sufficient local file access could change local roles or read SQLite data.
 
 1. Use **Contact support** from Sign in, Register or Profile. Enter the disputed ID, a reply address and a short explanation. Requests stay on this Windows profile.
 2. Staff open **ID requests** in the dashboard. Use the supplied contact outside the app to reach the requester. **Contact holder** opens a private chat with the current account. Verify both people independently, for example in person with university staff. Never ask for passwords or photos of ID documents.
@@ -36,7 +36,7 @@ The release includes a salted ID fingerprint, founder display name, default camp
 
 Use 64-bit Python 3.11, stable Rust for MSVC, Visual Studio C++ build tools and PowerShell. The compiled frontend is included. Run `npm ci` and `npm run build` when changing React. The build compiles the Rust schedule checker into the EXE. Running the Python source without the DLL uses a Python fallback.
 
-The repository excludes the private founder configuration. For your own classroom build, install requirements, then run `python configure_founder.py` from the project folder before building to prepare a local verifier. A build without a configuration has student access only.
+The default build excludes founder configuration even if a private configuration file exists. For a private classroom demo with a founder, run `python configure_founder.py` from the project folder after installing dependencies, then run `.\build-desktop.ps1 -IncludeFounder`. Keep that EXE and `.dev/founder.json` private. They contain an offline password verifier and an ID fingerprint. Use dedicated demo credentials.
 
 ```powershell
 .\build-desktop.ps1

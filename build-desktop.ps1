@@ -1,3 +1,4 @@
+param([switch]$IncludeFounder)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
@@ -15,7 +16,13 @@ if (Test-Path '.dev/cargo/bin/rustc.exe') {
 rustc.exe --edition=2021 --crate-type cdylib -O -C target-feature=+crt-static native/matchmaking.rs -o matchmaking.dll
 if ($LASTEXITCODE) { throw 'Native build failed.' }
 $extra = @()
-if (Test-Path '.dev/founder.json') { $extra = @('--add-data', '.dev/founder.json:.') }
+if ($IncludeFounder) {
+    if (!(Test-Path -LiteralPath '.dev/founder.json' -PathType Leaf)) {
+        throw 'Run configure_founder.py before building a private founder copy.'
+    }
+    Write-Warning 'This build contains a founder verifier. Keep it private.'
+    $extra = @('--add-data', '.dev/founder.json:.')
+}
 & $python -m PyInstaller --noconfirm --onefile --windowed --noupx --name 'ZJUT APP' --icon 'static/zjut.ico' --add-data 'static:static' --add-data 'templates:templates' --add-data 'schema.sql:.' --add-data 'campus.sql:.' --add-binary 'matchmaking.dll:.' @extra --copy-metadata PySide6_Essentials --copy-metadata PySide6_WebEngine --copy-metadata shiboken6 desktop.py
 if ($LASTEXITCODE) { throw 'Desktop build failed.' }
 Write-Output "Built $PSScriptRoot\dist\ZJUT APP.exe"
