@@ -37,8 +37,15 @@ import {
   Leaf,
   Flower2,
   LifeBuoy,
+  Star,
 } from "lucide-react";
 import { languages, names, translator } from "./i18n";
+import { StudentReviews, type ReviewKind } from "./reviews";
+import {
+  StudentBadge,
+  VerificationQueue,
+  type VerificationTicket,
+} from "./verification";
 
 type Kind = "game" | "post" | "listing";
 type Game = {
@@ -59,6 +66,7 @@ type Game = {
   sample: number;
   cancelled: boolean;
   name: string;
+  verified: number;
 };
 type Item = {
   id: number;
@@ -80,6 +88,7 @@ type Item = {
   condition: string;
   price_fen: number;
   name: string;
+  verified: number;
 };
 type Room = {
   id: number;
@@ -95,6 +104,7 @@ type Room = {
   report_kind: string | null;
   resolved: boolean;
   initiator: boolean;
+  verified: number;
 };
 type Member = {
   username: string;
@@ -102,6 +112,7 @@ type Member = {
   campus: string;
   role: string;
   banned: number;
+  verified: number;
 };
 type Directory = {
   page: number;
@@ -116,6 +127,7 @@ type Directory = {
     created: number;
   }[];
   users: Member[];
+  verifications: VerificationTicket[];
   history: {
     actor: string;
     target: string;
@@ -124,13 +136,21 @@ type Directory = {
     created: number;
   }[];
 };
-const adminTabs = ["Accounts", "ID requests", "Recent changes"] as const;
+const adminTabs = [
+  "Accounts",
+  "ID requests",
+  "Student verification",
+  "Recent changes",
+] as const;
 type Hub = {
+  visibility_revision?: number;
   user?: {
     name: string;
     campus: string;
     student: string;
     role: string;
+    verification: "unverified" | "pending" | "approved" | "rejected";
+    verified: number;
   };
   games: Game[];
   listings: Item[];
@@ -152,6 +172,7 @@ type Message = {
   name: string;
   mine: boolean;
   created: number;
+  verified?: number;
 };
 type Modal = { name: string; id?: number; item?: Item };
 type Data = Record<string, string> | FormData;
@@ -342,6 +363,7 @@ function App() {
     [custom, setCustom] = state(false),
     [busy, setBusy] = state(false);
   const pending = ref<null | (() => void)>(null);
+  const reviewBack = ref<Modal>({ name: "" });
   const submissionIds = ref(new WeakMap<HTMLFormElement, string>());
   const [error, setError] = state(""),
     [notice, notify] = state(""),
@@ -432,6 +454,10 @@ function App() {
     setCustom(filter === "Other");
     setMessages([]);
     show({ name: n, id, item });
+  }
+  function openReviews(kind: ReviewKind, id: number) {
+    reviewBack.current = modal;
+    open(kind === "game" ? "Host reviews" : "Seller reviews", id);
   }
   function close() {
     dialog.current?.close();
@@ -549,7 +575,34 @@ function App() {
       clearTimeout(h);
       seq.current++;
     };
-  }, [page, tab, filter, query, campus, kind, sort, user?.student]);
+  }, [
+    page,
+    tab,
+    filter,
+    query,
+    campus,
+    kind,
+    sort,
+    user?.student,
+    hub.visibility_revision,
+  ]);
+  effect(() => {
+    if (name !== "post" || !modal.id) return;
+    let current = true;
+    api<Item>("posts/" + modal.id)
+      .then((item) => {
+        if (current) show((previous) => ({ ...previous, item }));
+      })
+      .catch((failure) => {
+        if (current) {
+          close();
+          say(failure.message);
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [name, modal.id, hub.visibility_revision]);
   effect(() => {
     if (!name) return;
     dialog.current?.showModal();
@@ -577,7 +630,12 @@ function App() {
     return () => {
       active = false;
     };
-  }, [modal, currentRoom?.latest, currentRoom?.unread]);
+  }, [
+    modal,
+    currentRoom?.latest,
+    currentRoom?.unread,
+    hub.visibility_revision,
+  ]);
   effect(() => {
     const el = document.querySelector(".history");
     if (el) el.scrollTop = el.scrollHeight;
@@ -695,11 +753,19 @@ function App() {
           profile ? "Save" : name,
           <>
             {profile ? (
-              <p>
-                <bdi>{user?.student}</bdi>
-                {" · "}
-                {t(user?.role || "Student")}
-              </p>
+              <div>
+                <b>
+                  <bdi>{user?.name}</bdi>
+                  {!!user?.verified && (
+                    <StudentBadge label={t("Verified student")} />
+                  )}
+                </b>
+                <p>
+                  <bdi>{user?.student}</bdi>
+                  {" · "}
+                  {t(user?.role || "Student")}
+                </p>
+              </div>
             ) : (
               <>
                 <small>
@@ -747,7 +813,10 @@ function App() {
               data,
             );
             pending.current = null;
-            if (resume) resume();
+            if (signup) {
+              reset();
+              open("Verify student ID");
+            } else if (resume) resume();
             else if (!profile) reset();
           },
         )}
@@ -760,6 +829,19 @@ function App() {
         </button>
         {profile && (
           <>
+            {!user?.verified && (
+              <button
+                className="plain wide"
+                onClick={() => open("Verify student ID")}
+              >
+                <ShieldCheck />
+                {t(
+                  user?.verification === "pending"
+                    ? "Verification pending"
+                    : "Verify student ID",
+                )}
+              </button>
+            )}
             {staff && (
               <button className="plain wide" onClick={dashboard}>
                 <ShieldCheck />
@@ -887,6 +969,52 @@ function App() {
       },
     );
   }
+  function studentVerification() {
+    if (user?.verification === "pending") {
+      return (
+        <div className="stack">
+          <p>{t("Your student card is waiting for staff review.")}</p>
+          <button
+            className="outline"
+            disabled={busy}
+            onClick={() => run(() => action("verification/withdraw"))}
+          >
+            {t("Withdraw request")}
+          </button>
+        </div>
+      );
+    }
+    if (user?.verified) return <p>{t("Verified student")}</p>;
+    return form(
+      "Submit student card",
+      <>
+        {user?.verification === "rejected" && (
+          <p>
+            {t(
+              "Staff could not verify your previous card. You can submit a clearer image.",
+            )}
+          </p>
+        )}
+        <p>
+          {t(
+            "Upload your university student card or student booklet. Keep your name and student ID visible and cover unrelated details.",
+          )}
+        </p>
+        <small>
+          {t(
+            "Only staff can open the image. The app removes it from the review queue after a decision. This app stores data on this device.",
+          )}
+        </small>
+        {input("photo", "Student card image", "file", "", {
+          accept: "image/jpeg,image/png,image/webp",
+        })}
+      </>,
+      async (data) => {
+        await action("verification/submit", data, true);
+        say("Verification pending");
+      },
+    );
+  }
   function itemForm() {
     const x = modal.item,
       post = name === "report";
@@ -1002,17 +1130,19 @@ function App() {
     return t(
       g.cancelled
         ? "Game cancelled"
-        : g.start <= now()
-          ? "Started"
-          : g.mine
-            ? "Hosting"
-            : g.joined
-              ? "Joined"
-              : g.occupied >= g.capacity
-                ? "Full"
-                : g.matched
-                  ? "Match found"
-                  : g.level,
+        : g.finish <= now()
+          ? "Game finished"
+          : g.start <= now()
+            ? "Started"
+            : g.mine
+              ? "Hosting"
+              : g.joined
+                ? "Joined"
+                : g.occupied >= g.capacity
+                  ? "Full"
+                  : g.matched
+                    ? "Match found"
+                    : g.level,
     );
   }
   function gameDetail(g: Game) {
@@ -1053,7 +1183,21 @@ function App() {
             <p className="line">
               <UserRound />
               {g.name}
+              {!!g.verified && <StudentBadge label={t("Verified student")} />}
             </p>
+            {user && (
+              <button
+                className="outline"
+                onClick={() => openReviews("game", g.id)}
+              >
+                <Star />
+                {t(
+                  g.joined && !g.cancelled && g.finish <= now()
+                    ? "Rate host"
+                    : "Host reviews",
+                )}
+              </button>
+            )}
             {team && (
               <button className="primary" onClick={() => open("room", team.id)}>
                 <UsersRound />
@@ -1079,6 +1223,15 @@ function App() {
                       >
                         {t(g.matched ? "Confirm spot" : "Join game")}
                       </button>
+                      {g.matched && (
+                        <button
+                          className="outline"
+                          disabled={busy}
+                          onClick={() => gameAction(g, "decline")}
+                        >
+                          {t("Decline invitation")}
+                        </button>
+                      )}
                     </>
                   )}
                 {!g.mine && (
@@ -1145,6 +1298,7 @@ function App() {
               <span className="line">
                 <UserRound />
                 <bdi>{x.name}</bdi>
+                {!!x.verified && <StudentBadge label={t("Verified student")} />}
               </span>
             )}
             <button
@@ -1179,6 +1333,15 @@ function App() {
           <small>{t("Fictional example for the class demo.")}</small>
         ) : (
           <>
+            {!post && user && (
+              <button
+                className="outline"
+                onClick={() => openReviews("listing", x.id)}
+              >
+                <Star />
+                {t("Seller reviews")}
+              </button>
+            )}
             {post && !done && x.contact && (
               <div className="box">
                 <b>{t("Contact or pickup instructions")}</b>
@@ -1233,6 +1396,10 @@ function App() {
   function roomPanel() {
     const preview = name === "preview";
     const subject = preview ? modal.item : currentRoom;
+    const teamGame =
+      currentRoom?.kind === "team"
+        ? games.find((game) => game.id === currentRoom.target)
+        : undefined;
     const report = preview ? modal.item?.kind : currentRoom?.report_kind;
     const price = subject?.price_fen;
     const itemChat =
@@ -1271,6 +1438,30 @@ function App() {
             ) : null}
           </div>
         )}
+        {!preview &&
+          currentRoom?.kind === "listing" &&
+          currentRoom.sold &&
+          price != null && (
+            <button
+              className="outline"
+              onClick={() => openReviews("listing", currentRoom.target)}
+            >
+              <Star />
+              {t(currentRoom.initiator ? "Rate seller" : "Seller reviews")}
+            </button>
+          )}
+        {!preview &&
+          teamGame?.joined &&
+          !teamGame.cancelled &&
+          teamGame.finish <= now() && (
+            <button
+              className="outline"
+              onClick={() => openReviews("game", teamGame.id)}
+            >
+              <Star />
+              {t("Rate host")}
+            </button>
+          )}
         {preview && (
           <small className="demo-note">
             {t(
@@ -1283,7 +1474,11 @@ function App() {
           {messages.map((m) => (
             <div className={m.mine ? "bubble own" : "bubble"} key={m.id}>
               <small>
-                {m.name} · {clock(m.created)}
+                {m.name}
+                {!!m.verified && (
+                  <StudentBadge label={t("Verified student")} />
+                )}{" "}
+                · {clock(m.created)}
               </small>
               <p dir="auto">{m.body}</p>
             </div>
@@ -1562,6 +1757,9 @@ function App() {
                   <tr key={member.username}>
                     <th scope="row">
                       <bdi>{member.name}</bdi>
+                      {!!member.verified && (
+                        <StudentBadge label={t("Verified student")} />
+                      )}
                       <small className="admin-compact">
                         <bdi>{member.username}</bdi> · {t(member.campus)}
                       </small>
@@ -1684,6 +1882,10 @@ function App() {
               {view === "ID requests" && !!directory?.tickets.length && (
                 <span>{directory.tickets.length}</span>
               )}
+              {view === "Student verification" &&
+                !!directory?.verifications.length && (
+                  <span>{directory.verifications.length}</span>
+                )}
             </button>
           ))}
         </div>
@@ -1731,6 +1933,19 @@ function App() {
             accountTable(directory)
           ) : adminTab === "ID requests" ? (
             supportRequests(directory.tickets)
+          ) : adminTab === "Student verification" ? (
+            <VerificationQueue
+              tickets={directory.verifications}
+              busy={busy}
+              t={t}
+              decide={(id, decision) =>
+                run(async () => {
+                  await api("admin/verifications/" + id, { decision });
+                  reloadDirectory();
+                  say("Done");
+                })
+              }
+            />
           ) : (
             recentChanges(directory.history)
           )
@@ -1743,6 +1958,23 @@ function App() {
     );
   }
   function dialogBody() {
+    if (name === "Verify student ID" && user) return studentVerification();
+    if ((name === "Host reviews" || name === "Seller reviews") && modal.id) {
+      return (
+        <StudentReviews
+          key={hub.visibility_revision}
+          kind={name === "Host reviews" ? "game" : "listing"}
+          id={modal.id}
+          lang={lang}
+          t={t}
+          api={api}
+          back={() => {
+            const previous = reviewBack.current;
+            open(previous.name, previous.id, previous.item);
+          }}
+        />
+      );
+    }
     if (name === "Contact support")
       return form(
         "Send request",
@@ -1791,8 +2023,13 @@ function App() {
     if (["Sign in", "Register", "Profile"].includes(name)) return account();
     if (name === "Host a game" || name === "Find a match") return gameForm();
     if (name === "game" && selected) return gameDetail(selected);
-    if (name === "room" || name === "preview") return roomPanel();
-    if (name === "post" || name === "listing") return itemDetail(modal.item!);
+    if (name === "preview" || (name === "room" && currentRoom))
+      return roomPanel();
+    if (name === "post" && modal.item) return itemDetail(modal.item);
+    if (name === "listing") {
+      const listing = listings.find((x) => x.id === modal.id);
+      if (listing) return itemDetail(listing);
+    }
     if (name === "report" || name === "sell") return itemForm();
     if (name === "Notifications")
       return alerts.length ? (
@@ -1827,7 +2064,11 @@ function App() {
             >
               <MessageCircle />
               <span>
-                {r.name || t("Team chat")} · {t(r.title)}
+                {r.name || t("Team chat")}
+                {!!r.verified && (
+                  <StudentBadge label={t("Verified student")} />
+                )}{" "}
+                · {t(r.title)}
                 <small>{r.preview}</small>
               </span>
               {!!r.unread && <i />}
@@ -2145,6 +2386,15 @@ function App() {
                       <MapPin />
                       {t(g.location)} · {t(g.campus)}
                     </p>
+                    {g.name && (
+                      <p className="line">
+                        <UserRound />
+                        <bdi>{g.name}</bdi>
+                        {!!g.verified && (
+                          <StudentBadge label={t("Verified student")} />
+                        )}
+                      </p>
+                    )}
                     <div className="bottom">
                       <span>
                         <UsersRound />
@@ -2230,6 +2480,15 @@ function App() {
                       {lost ? t(x.location) + " · " : ""}
                       {t(x.campus)}
                     </p>
+                    {!lost && x.name && (
+                      <p className="line">
+                        <UserRound />
+                        <bdi>{x.name}</bdi>
+                        {!!x.verified && (
+                          <StudentBadge label={t("Verified student")} />
+                        )}
+                      </p>
+                    )}
                     {lost && (
                       <p className="line">
                         <Clock3 />

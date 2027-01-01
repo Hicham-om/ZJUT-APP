@@ -1549,3 +1549,128 @@ h1 {
 .booked-games .line {
   margin-top: 6px;
 }
+.reviews h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.review-back {
+  align-self: start;
+  min-height: 32px;
+  padding: 4px 0;
+}
+.review-summary,
+.review-entry,
+.review-form {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 13px 15px;
+}
+.review-summary,
+.review-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-summary {
+  justify-content: space-between;
+  background: var(--mint);
+}
+.review-score,
+.review-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.review-score {
+  color: var(--deep);
+  font-size: 20px;
+}
+.review-score svg,
+.review-stars svg.filled {
+  stroke: #a0600c;
+  fill: #ffca67;
+}
+.review-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.review-field legend {
+  font-weight: 720;
+  margin-bottom: 7px;
+}
+dialog .review-stars label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  cursor: pointer;
+}
+dialog .review-stars label:focus-within {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+dialog .review-stars input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.review-stars label:hover {
+  background: var(--mint);
+}
+.review-stars-small {
+  margin-block: 7px 3px;
+  color: var(--muted);
+}
+.review-stars-small svg {
+  width: 16px;
+  height: 16px;
+}
+.review-empty,
+.review-byline small {
+  color: var(--muted);
+}
+.review-byline small:last-child {
+  margin-inline-start: auto;
+}
+.review-demo {
+  background: var(--mint);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.review-entry p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.student-badge {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-start: 4px;
+  color: #156ea6;
+  flex: none;
+}
+.student-badge svg {
+  width: 17px;
+  height: 17px;
+  fill: #e2f3ff;
+}
+.verification-photo {
+  width: min(100%, 580px);
+  max-height: min(65vh, 540px);
+  object-fit: contain;
+  object-position: left center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--mint);
+}
+.verification-actions {
+  flex-wrap: wrap;
+}

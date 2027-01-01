@@ -11,12 +11,15 @@ from pathlib import Path
 
 from flask import Flask, abort, g, jsonify, render_template, request, send_file, session
 from PIL import Image, ImageOps
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, TooManyRequests
 from werkzeug.security import generate_password_hash
 
 import campus
 import moderation
-from sample_data import seed, seed_classroom
+import reputation
+import verification
+from limits import reserve_publication
+from sample_data import seed, seed_classroom, seed_review_examples
 from submissions import claim_submission
 
 ROOT = Path(__file__).resolve().parent
@@ -48,7 +51,10 @@ def db():
 
 
 def item(item_id, owner_only=False):
-    row = db().execute("SELECT * FROM posts WHERE id=?", (item_id,)).fetchone()
+    row = db().execute(
+        "SELECT * FROM posts WHERE id=? AND owner NOT IN (SELECT owner FROM hidden_authors)",
+        (item_id,),
+    ).fetchone()
     if not row:
         abort(404, "This post is no longer available.")
     if owner_only and row["owner"] != session["owner"]:
@@ -127,6 +133,7 @@ def create_app(folder=None, demo=True, *, classroom=False):
         campus.initialize(connection, ROOT, demo, CHINA)
         if classroom:
             seed_classroom(connection)
+            seed_review_examples(connection, CHINA)
         connection.execute(
             "INSERT OR IGNORE INTO profiles SELECT owner,'Student','Pingfeng' FROM accounts"
         )
@@ -155,6 +162,8 @@ def create_app(folder=None, demo=True, *, classroom=False):
             )
     campus.register(app, db, uploaded_photo, CAMPUSES, CHINA)
     moderation.register(app, db, use_private_founder=not classroom)
+    reputation.register(app, db)
+    verification.register(app, db, uploaded_photo)
 
     @app.before_request
     def prepare():
@@ -202,6 +211,12 @@ def create_app(folder=None, demo=True, *, classroom=False):
     @app.errorhandler(HTTPException)
     def error(exc):
         message = exc.description
+        if isinstance(exc, TooManyRequests) and exc.retry_after is not None:
+            return (
+                jsonify(error=message, retry_after=exc.retry_after),
+                429,
+                {"Retry-After": str(exc.retry_after)},
+            )
         if exc.code == 413 or "photo" in message:
             message = "Check the image (JPEG, PNG or WebP, up to 8 MB)."
         elif exc.code == 401 and request.endpoint == "account":
@@ -227,7 +242,8 @@ def create_app(folder=None, demo=True, *, classroom=False):
         conditions = [
             {"mine": "p.owner=:me", "saved": "b.post_id IS NOT NULL"}.get(
                 args.get("view"), "p.resolved=0"
-            )
+            ),
+            "p.owner NOT IN (SELECT owner FROM hidden_authors)",
         ]
         if not session.get("username"):
             conditions.append("p.sample IS NOT NULL")
@@ -266,12 +282,17 @@ def create_app(folder=None, demo=True, *, classroom=False):
         del data["owner"], data["photo"]
         profile = (
             db()
-            .execute("SELECT name FROM profiles WHERE owner=?", (row["owner"],))
+            .execute(
+                """SELECT name, owner IN (SELECT owner FROM verified_students) verified
+                   FROM profiles WHERE owner=?""",
+                (row["owner"],),
+            )
             .fetchone()
         )
         data.update(
             mine=row["owner"] == session["owner"],
             name=profile["name"] if profile else None,
+            verified=profile["verified"] if profile else 0,
             has_photo=row["photo"] is not None,
         )
         if row["resolved"] and not data["mine"]:
@@ -292,7 +313,9 @@ def create_app(folder=None, demo=True, *, classroom=False):
             owner=session["owner"], created=int(time.time()), photo=uploaded_photo()
         )
         with db():
+            db().execute("BEGIN IMMEDIATE")
             claim_submission(db(), session["owner"])
+            reserve_publication(db(), session["owner"])
             cursor = db().execute(
                 """
                 INSERT INTO posts (owner,kind,title,category,campus,location,event_date,

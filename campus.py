@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from flask import abort, g, request, send_file, session
 
 import matchmaking
+from limits import reserve_publication
 from submissions import claim_submission
 
 SPORTS = [
@@ -112,6 +113,9 @@ def match(conn):
          AND (r.level=g.level OR r.level='Any level' OR g.level='Any level')
          AND r.start<=g.start AND r.finish>=g.finish
        WHERE NOT g.cancelled AND g.start>? AND g.host!=r.owner AND g.sample IS NULL
+         AND g.host NOT IN (SELECT owner FROM hidden_authors)
+         AND r.owner NOT IN (SELECT owner FROM hidden_authors)
+         AND NOT EXISTS(SELECT 1 FROM declined_invites d WHERE d.owner=r.owner AND d.game=g.id)
          AND g.initial+(SELECT count(*) FROM players WHERE game=g.id)<g.capacity
        """,
         (now(),),
@@ -141,6 +145,7 @@ def related_posts(conn, pid):
     for q in conn.execute(
         """SELECT id,owner,title FROM posts WHERE NOT resolved AND kind!=?
            AND campus=? AND category=? AND owner!=? AND sample IS NULL
+           AND owner NOT IN (SELECT owner FROM hidden_authors)
            AND abs(julianday(event_date)-julianday(?))<=7""",
         (p["kind"], p["campus"], p["category"], p["owner"], p["event_date"]),
     ):
@@ -183,8 +188,14 @@ def register(app, db, upload, campuses, zone):
 
     def accessible(room):
         if room["kind"] == "team":
-            return me() in members(room["target"])
-        return me() in (room["a"], room["b"])
+            return me() in members(room["target"]) and db().execute(
+                """SELECT 1 FROM games WHERE id=?
+                   AND host NOT IN (SELECT owner FROM hidden_authors)""",
+                (room["target"],),
+            ).fetchone() is not None
+        return me() in (room["a"], room["b"]) and not db().execute(
+            "SELECT 1 FROM hidden_authors WHERE owner IN (?,?)", (room["a"], room["b"])
+        ).fetchone()
 
     def conflict(start, finish):
         if (
@@ -209,16 +220,25 @@ def register(app, db, upload, campuses, zone):
         user = None
         mine = session.get("username")
         if mine:
-            user = dict(one("SELECT name,campus FROM profiles WHERE owner=?", (me(),)))
+            user = dict(one(
+                """SELECT p.name,p.campus,COALESCE(v.status,'unverified') verification,
+                          p.owner IN (SELECT owner FROM verified_students) verified
+                   FROM profiles p JOIN accounts a ON a.owner=p.owner
+                   LEFT JOIN student_verifications v ON v.owner=a.owner AND v.student=a.username
+                   WHERE p.owner=?""",
+                (me(),),
+            ))
             user["student"] = mine
             user["role"] = g.role
         games = rows(
             """SELECT g.id,sport,g.campus,location,start,finish,level,capacity,notes,sample,cancelled,
-             host=? mine,name, initial+(SELECT count(*) FROM players WHERE game=g.id) AS occupied,
+             host=? mine,name, host IN (SELECT owner FROM verified_students) verified,
+             initial+(SELECT count(*) FROM players WHERE game=g.id) AS occupied,
              EXISTS(SELECT 1 FROM players WHERE game=g.id AND owner=?) joined,
              EXISTS(SELECT 1 FROM invites i JOIN requests r ON r.id=i.request WHERE i.game=g.id AND r.owner=?) matched
              FROM games g LEFT JOIN profiles ON host=profiles.owner
-             WHERE (sample IS NOT NULL OR ?) AND ((start>? AND NOT cancelled) OR host=? OR joined OR sample IS NOT NULL
+             WHERE host NOT IN (SELECT owner FROM hidden_authors)
+               AND (sample IS NOT NULL OR ?) AND ((start>? AND NOT cancelled) OR host=? OR joined OR sample IS NOT NULL
                      OR EXISTS(SELECT 1 FROM alerts a WHERE a.owner=? AND a.kind='game' AND a.target=g.id))
              ORDER BY sample IS NOT NULL, start""",
             (me(), me(), me(), bool(mine), now(), me(), me()),
@@ -233,9 +253,11 @@ def register(app, db, upload, campuses, zone):
         listings = rows(
             """SELECT l.id,title,category,l.campus,price_fen,condition,description,created,
                sample,sold,photo IS NOT NULL has_photo,seller=? mine,name,
+               seller IN (SELECT owner FROM verified_students) verified,
                EXISTS(SELECT 1 FROM stars WHERE listing=l.id AND owner=?) saved
                FROM listings l LEFT JOIN profiles ON seller=profiles.owner
-               WHERE (sample IS NOT NULL OR ?) AND (NOT sold OR seller=? OR saved)
+               WHERE seller NOT IN (SELECT owner FROM hidden_authors)
+                 AND (sample IS NOT NULL OR ?) AND (NOT sold OR seller=? OR saved)
                ORDER BY created DESC,l.id DESC""",
             (me(), me(), bool(mine), me()),
         )
@@ -243,12 +265,16 @@ def register(app, db, upload, campuses, zone):
         if user:
             for r in rows(
                 """SELECT t.id,t.a,t.b,t.target,t.kind,p.name,
+                   p.owner IN (SELECT owner FROM verified_students) verified,
                    coalesce(l.title,f.title,t.title) title,
                    l.price_fen, l.sold, f.kind AS report_kind, f.resolved,
                    t.a=? AS initiator,
-                   (SELECT body FROM messages WHERE room=t.id ORDER BY id DESC LIMIT 1) preview,
-                   (SELECT max(id) FROM messages WHERE room=t.id) latest,
-                   EXISTS(SELECT 1 FROM messages WHERE room=t.id AND author!=? AND id>
+                   (SELECT body FROM messages WHERE room=t.id
+                    AND author NOT IN (SELECT owner FROM hidden_authors) ORDER BY id DESC LIMIT 1) preview,
+                   (SELECT max(id) FROM messages WHERE room=t.id
+                    AND author NOT IN (SELECT owner FROM hidden_authors)) latest,
+                   EXISTS(SELECT 1 FROM messages WHERE room=t.id AND author!=?
+                     AND author NOT IN (SELECT owner FROM hidden_authors) AND id>
                      coalesce((SELECT last_id FROM reads WHERE room=t.id AND owner=?),0)) unread
                    FROM rooms t LEFT JOIN profiles p ON p.owner=CASE WHEN t.a=? THEN t.b ELSE t.a END
                    LEFT JOIN listings l ON t.kind='listing' AND l.id=t.target
@@ -261,6 +287,9 @@ def register(app, db, upload, campuses, zone):
                     rooms.append({k: v for k, v in r.items() if k not in ("a", "b")})
         return {
             "user": user,
+            "visibility_revision": db().execute(
+                "SELECT COALESCE(MAX(id),0) FROM admin_events WHERE action IN ('Ban','Unban')"
+            ).fetchone()[0],
             "games": games,
             "listings": listings,
             "rooms": rooms,
@@ -270,7 +299,12 @@ def register(app, db, upload, campuses, zone):
             ),
             "alerts": rows(
                 """SELECT a.id,event,kind,target,label,created,seen FROM alerts a
-                   WHERE a.owner=? AND (a.event!='Match found' OR EXISTS (
+                   WHERE a.owner=?
+                     AND NOT EXISTS (SELECT 1 FROM games g JOIN hidden_authors h ON h.owner=g.host
+                                     WHERE a.kind='game' AND g.id=a.target)
+                     AND NOT EXISTS (SELECT 1 FROM posts p JOIN hidden_authors h ON h.owner=p.owner
+                                     WHERE a.kind='post' AND p.id=a.target)
+                     AND (a.event!='Match found' OR EXISTS (
                        SELECT 1 FROM invites i JOIN requests r ON r.id=i.request
                        JOIN games g ON g.id=i.game
                        WHERE i.game=a.target AND r.owner=a.owner
@@ -335,6 +369,7 @@ def register(app, db, upload, campuses, zone):
             conflict(start, finish)
             fields = (me(), sport, campus, start, finish, level)
             if mode == "game":
+                reserve_publication(db(), me())
                 gid = (
                     db()
                     .execute(
@@ -366,6 +401,7 @@ def register(app, db, upload, campuses, zone):
                     .fetchone()
                 ):
                     abort(409, "Already posted")
+                reserve_publication(db(), me())
                 gid = (
                     db()
                     .execute(
@@ -388,7 +424,8 @@ def register(app, db, upload, campuses, zone):
         with db():
             db().execute("BEGIN IMMEDIATE")
             game = one(
-                "SELECT * FROM games WHERE id=? AND sample IS NULL AND NOT cancelled",
+                """SELECT * FROM games WHERE id=? AND sample IS NULL AND NOT cancelled
+                   AND host NOT IN (SELECT owner FROM hidden_authors)""",
                 (gid,),
             )
             team = members(gid)
@@ -402,6 +439,14 @@ def register(app, db, upload, campuses, zone):
                     "DELETE FROM players WHERE game=? AND owner=?", (gid, me())
                 )
                 alert(db(), host, "Player left", "game", gid, game["sport"])
+            elif action == "decline" and me() not in team:
+                if not db().execute(
+                    """DELETE FROM invites WHERE game=? AND request IN
+                       (SELECT id FROM requests WHERE owner=?)""",
+                    (gid, me()),
+                ).rowcount:
+                    abort(409, "No longer available")
+                db().execute("INSERT OR IGNORE INTO declined_invites VALUES (?,?)", (me(), gid))
             elif action == "join" and me() not in team:
                 filled = game["initial"] + len(team) - 1
                 if filled >= game["capacity"] or game["start"] <= now():
@@ -421,7 +466,8 @@ def register(app, db, upload, campuses, zone):
     @app.get("/api/listings/<int:lid>/photo")
     def listing_photo(lid):
         pic = one(
-            "SELECT photo FROM listings WHERE id=? AND photo IS NOT NULL", (lid,)
+            """SELECT photo FROM listings WHERE id=? AND photo IS NOT NULL
+               AND seller NOT IN (SELECT owner FROM hidden_authors)""", (lid,)
         )[0]
         return send_file(io.BytesIO(pic), mimetype="image/webp")
 
@@ -454,7 +500,9 @@ def register(app, db, upload, campuses, zone):
                 ):
                     abort(403, "Not allowed")
             else:
+                db().execute("BEGIN IMMEDIATE")
                 claim_submission(db(), me())
+                reserve_publication(db(), me())
                 lid = (
                     db()
                     .execute(
@@ -469,7 +517,10 @@ def register(app, db, upload, campuses, zone):
     @app.post("/api/listings/<int:lid>/<action>")
     def sale_action(lid, action):
         with db():
-            x = one("SELECT seller FROM listings WHERE id=?", (lid,))
+            x = one(
+                "SELECT seller FROM listings WHERE id=? AND seller NOT IN (SELECT owner FROM hidden_authors)",
+                (lid,),
+            )
             if action == "save":
                 db().execute("INSERT OR IGNORE INTO stars VALUES(?,?)", (me(), lid))
             elif action == "unsave":
@@ -500,7 +551,9 @@ def register(app, db, upload, campuses, zone):
         with db():
             db().execute("BEGIN IMMEDIATE")
             other, title = one(sql[kind], (target,))
-            if other in (me(), "demo"):
+            if other in (me(), "demo") or db().execute(
+                "SELECT 1 FROM hidden_authors WHERE owner=?", (other,)
+            ).fetchone():
                 abort(403, "Not allowed")
             one("SELECT 1 FROM profiles WHERE owner=?", (other,))
             args = (kind, target, me(), other)
@@ -516,6 +569,7 @@ def register(app, db, upload, campuses, zone):
     @app.route("/api/rooms/<int:rid>", methods=["GET", "POST"])
     def conversation(rid):
         with db():
+            db().execute("BEGIN IMMEDIATE" if request.method == "POST" else "BEGIN")
             room = one("SELECT * FROM rooms WHERE id=?", (rid,))
             if not accessible(room):
                 abort(403, "Not allowed")
@@ -543,8 +597,10 @@ def register(app, db, upload, campuses, zone):
                         (rid, me(), seen),
                     )
             history = rows(
-                """SELECT m.id,author=? mine,name,body,created FROM messages m
-                            JOIN profiles ON owner=author WHERE room=? ORDER BY m.id""",
+                """SELECT m.id,author=? mine,name,body,created,
+                          author IN (SELECT owner FROM verified_students) verified
+                   FROM messages m JOIN profiles ON owner=author WHERE room=?
+                     AND author NOT IN (SELECT owner FROM hidden_authors) ORDER BY m.id""",
                 (me(), rid),
             )
         return {"messages": history}

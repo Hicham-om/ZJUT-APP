@@ -1,7 +1,7 @@
 """Fictional posts and optional classroom accounts."""
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from werkzeug.security import generate_password_hash
 
@@ -37,6 +37,78 @@ def seed_classroom(db):
            FROM accounts WHERE username=?""",
         (int(time.time()), disputed_id),
     )
+
+
+def seed_review_examples(db, zone):
+    """Add labeled examples only to the preconfigured fictional student accounts."""
+    students = []
+    for username, name, campus in CLASSROOM_STUDENTS[:2]:
+        row = db.execute(
+            """SELECT owner FROM accounts JOIN profiles USING(owner)
+               WHERE username=? AND name IN (?,?)""",
+            (username, name, "Demo - " + name),
+        ).fetchone()
+        if not row:
+            return False
+        students.append((row[0], campus))
+    if not db.execute(
+        "INSERT OR IGNORE INTO versions VALUES ('classroom-reviews')"
+    ).rowcount:
+        return False
+
+    current = int(time.time())
+    yesterday = datetime.now(zone).replace(hour=17, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    start = int(yesterday.timestamp())
+    examples = (
+        ("Football", "Bicycle", "Bikes", 5, "Clear instructions and a friendly game.",
+         "The item matched the description and the pickup was easy."),
+        ("Volleyball", "Desk lamp", "Dorm", 1, "The meeting point was unclear and the game started late.",
+         "The condition and pickup details needed a clearer description."),
+    )
+    for i, (sport, item, category, rating, host_comment, seller_comment) in enumerate(examples):
+        host, campus = students[i]
+        reviewer, _ = students[1 - i]
+        game = db.execute(
+            """INSERT INTO games(host,sport,campus,location,start,finish,level,initial,capacity,notes)
+               VALUES (?, ?, ?, 'Demo court', ?, ?, 'Any level', 1, 10,
+                       'Fictional classroom game for demonstrating reviews.')""",
+            (host, sport, campus, start, start + 3600),
+        ).lastrowid
+        db.execute("INSERT INTO players VALUES (?,?)", (game, reviewer))
+        db.execute(
+            "INSERT INTO rooms(kind,target,title,a,b) VALUES('team',?,?,'','')",
+            (game, sport),
+        )
+        sale = db.execute(
+            """INSERT INTO listings(seller,title,category,campus,price_fen,condition,description,created,sold)
+               VALUES (?,?,?,?,3900,'Good','Fictional classroom sale.',?,1)""",
+            (host, "Demo sale · " + item, category, campus, start),
+        ).lastrowid
+        room = db.execute(
+            "INSERT INTO rooms(kind,target,title,a,b) VALUES('listing',?,?,?,?)",
+            (sale, "Demo sale · " + item, reviewer, host),
+        ).lastrowid
+        db.executemany(
+            "INSERT INTO messages(room,author,body,created) VALUES(?,?,?,?)",
+            (
+                (room, reviewer, "Demo message: Is this available?", start),
+                (room, host, "Demo reply: Yes. We can arrange a campus pickup.", start + 60),
+            ),
+        )
+        db.execute(
+            """INSERT INTO listings(seller,title,category,campus,price_fen,condition,description,created)
+               VALUES (?,?,?,?,3900,'Good','Fictional listing for demonstrating seller reviews.',?)""",
+            (host, "Demo · " + item, category, campus, current),
+        )
+        db.executemany(
+            """INSERT INTO reviews(kind,target,reviewer,recipient,rating,comment,updated,demo)
+               VALUES (?,?,?,?,?,?,?,1)""",
+            (
+                ("game", game, reviewer, host, rating, host_comment, current),
+                ("listing", sale, reviewer, host, rating, seller_comment, current),
+            ),
+        )
+    return True
 
 
 def seed(db, zone):

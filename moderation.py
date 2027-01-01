@@ -194,6 +194,7 @@ def register(app, db, *, use_private_founder=True):
     @app.post("/api/admin/support")
     def resolve():
         with db() as conn:
+            conn.execute("PRAGMA secure_delete=ON")
             conn.execute("BEGIN IMMEDIATE")
             actor = active(conn)
             if not actor or actor["role"] not in ("Founder", "Admin"):
@@ -251,6 +252,7 @@ def register(app, db, *, use_private_founder=True):
                 conn.execute(
                     "UPDATE accounts SET username=? WHERE owner=?", (new, owner)
                 )
+                conn.execute("DELETE FROM student_verifications WHERE owner=?", (owner,))
                 conn.execute(
                     """INSERT INTO access_control(owner,epoch) VALUES(?,1)
                   ON CONFLICT(owner) DO UPDATE SET epoch=epoch+1""",
@@ -287,7 +289,8 @@ def register(app, db, *, use_private_founder=True):
             pages = max(1, (total + size - 1) // size)
             page = min(max(1, requested), pages)
             users = conn.execute(
-                """SELECT username,name,campus,COALESCE(role,'Student') role,COALESCE(banned,0) banned """
+                """SELECT username,name,campus,COALESCE(role,'Student') role,COALESCE(banned,0) banned,
+                          accounts.owner IN (SELECT owner FROM verified_students) verified """
                 + members
                 + """ ORDER BY role='Founder' DESC,role='Admin' DESC,name COLLATE NOCASE,username
                       LIMIT :size OFFSET :offset""",
@@ -302,6 +305,17 @@ def register(app, db, *, use_private_founder=True):
             "pages": pages,
             "total": total,
             "history": [dict(r) for r in history],
+            "verifications": [
+                dict(r) for r in db().execute(
+                    """SELECT v.id,p.name,v.student,v.updated
+                       FROM student_verifications v JOIN profiles p USING(owner)
+                       JOIN accounts a ON a.owner=v.owner AND a.username=v.student
+                       WHERE v.status='pending' AND v.owner!=?
+                         AND v.owner NOT IN (SELECT owner FROM hidden_authors)
+                       ORDER BY v.id LIMIT 20""",
+                    (session["owner"],),
+                )
+            ],
             "tickets": [
                 dict(r)
                 for r in db().execute("""SELECT s.id,student,contact,detail,created,p.name holder FROM support s
@@ -317,6 +331,7 @@ def register(app, db, *, use_private_founder=True):
         action = request.form.get("action")
         reason = request.form.get("reason", "").strip()
         with db() as conn:
+            conn.execute("PRAGMA secure_delete=ON")
             conn.execute("BEGIN IMMEDIATE")
             actor = active(conn)
             if not actor or actor["role"] not in ("Founder", "Admin"):
@@ -355,6 +370,11 @@ def register(app, db, *, use_private_founder=True):
                     "UPDATE access_control SET banned=?,epoch=epoch+1 WHERE owner=?",
                     (int(action == "Ban"), owner),
                 )
+                if action == "Ban":
+                    conn.execute(
+                        "DELETE FROM student_verifications WHERE owner=? AND status='pending'",
+                        (owner,),
+                    )
             else:
                 abort(400, "Invalid fields")
             record(conn, session["owner"], owner, action, reason)

@@ -36,6 +36,10 @@ Founders and admins can open **Admin dashboard** from the top navigation or thei
 
 Five failed password attempts for a student ID within five minutes pause password checks for 60 seconds. The timeout survives an app restart. A successful password check clears previous misses, and retrying during a timeout leaves the original end time in place.
 
+After registration, students can submit an image of their university student card or booklet. Existing accounts can use **Profile → Verify student ID**. Founders and admins inspect requests in **Admin dashboard → Student verification**. Approval adds a badge beside the student’s name. The image is removed from the review table after approval, rejection, or withdrawal. A corrected student ID needs a fresh verification. The app uses local storage, so use fictional IDs for classroom demos and keep any real verification database and backups private.
+
+An account can create up to five listings, reports, hosted games, and matchmaking requests combined in any ten-minute window. Edits and messages do not count toward this posting limit. A ban hides the account’s posts, listings, hosted games, reviews, and chat messages from other students. Unbanning restores the hidden content.
+
 ## Build from source
 
 Use 64-bit Python 3.11, stable Rust for MSVC, Visual Studio C++ build tools and PowerShell. The compiled frontend is included. Run `npm ci` and `npm run build` when changing React. The build compiles the Rust schedule checker into the EXE. Running the Python source without the DLL uses a Python fallback.
@@ -71,6 +75,10 @@ Use the profile button to sign out and switch accounts. You can also register fi
 
 Open another student's lost, found or marketplace post and select **Send a message**. The author receives the conversation after you send the first message. Price suggestions are editable drafts. Public contact details are optional. Sample posts open a temporary chat preview with no recipient.
 
+Use **Host reviews** on a game to see the host’s rating. After the game ends, players who joined can select **Rate host**. Use **Seller reviews** on a listing or **Rate seller** in its chat after the seller marks it sold. The seller and reviewer must both have sent a message in the listing’s conversation. Each student can leave or update one rating and optional comment per game or listing. Reviews show the author’s display name to signed-in students.
+
+The Classroom demo has labeled five-star and one-star examples for Lin Wei and Maya Chen. Sign in as either student and open **My games** to explore the completed game examples, or open a listing starting with **Demo** in Marketplace to see seller reviews.
+
 New listings, Lost & Found reports and messages carry a unique request ID. If the original submission was saved and its response was lost, retrying the same draft refreshes the saved content. SQLite stores each request ID once per account.
 
 Signed-out visitors see only fictional examples. Photos come from [ZJUT Library and Pexels](docs/photos.md). No stock photo depicts a verified ZJUT listing. Check university photo permissions before public distribution.
@@ -80,7 +88,7 @@ Signed-out visitors see only fictional examples. Photos come from [ZJUT Library 
 - React and TypeScript source lives under `ui`. The bundled client in `static/zjut.js` uses local fonts, Lucide icons, photos and CSS. With Node.js installed, run `npm ci` and `npm run build` after changing the React source.
 - The PySide6 window in `desktop.py` opens the built-in interface. A private loopback service runs inside the same process on an ephemeral port. Only the embedded view receives the launch token. The inbox, games and alerts refresh every four seconds while active. There are no background push notifications.
 - `schema.sql` defines accounts, reports and bookmarks. `campus.sql` adds profiles, games, players, availability requests, invitations, listings, favorites, rooms, messages, read receipts and alerts. `app.py` and `campus.py` implement the API.
-- Matchmaking checks campus, activity, level and whether the entire game fits the solo player's availability. Times use UTC+8. Both posting orders work. Choose **Confirm spot** on a match to reserve your time. Confirmed games block overlapping requests and bookings across all activities. A new request can start exactly when your confirmed game ends. SQLite checks capacity and conflicts inside a write transaction.
+- Matchmaking checks campus, activity, level and whether the entire game fits the solo player's availability. Times use UTC+8. Both posting orders work. Choose **Confirm spot** on a match to reserve your time. **Decline invitation** dismisses that offer while your search continues. Confirmed games block overlapping requests and bookings across all activities. A new request can start exactly when your confirmed game ends. SQLite checks capacity and conflicts inside a write transaction.
 - Money is stored as integer fen. Uploaded JPEG, PNG and WebP photos are validated, resized and stored in SQLite. Keep requests under 8 MB and photos under 24 megapixels.
 - Stop the app before backing up its entire `instance` folder. It includes `finds.sqlite3` and a private session signing key. Never include this folder in submissions.
 

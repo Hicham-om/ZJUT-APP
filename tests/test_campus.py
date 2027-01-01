@@ -1,10 +1,16 @@
+import io
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
+from PIL import Image
+
 from app import create_app, today
+from sample_data import CLASSROOM_FOUNDER, CLASSROOM_PASSWORD, CLASSROOM_STUDENTS
 
 
 class CampusTest(unittest.TestCase):
@@ -288,6 +294,133 @@ class CampusTest(unittest.TestCase):
         self.send(self.b, "games/1/leave")
         self.assertEqual(self.b.get("/api/rooms/1").status_code, 403)
         self.assertNotIn("2026001", str(self.hub(self.a)))
+
+    def test_host_review_requires_a_finished_game_and_membership(self):
+        game = self.send(self.a, "schedule/game", **self.game).json["id"]
+        self.send(self.b, f"games/{game}/join")
+        path = f"reviews/game/{game}"
+        self.assertEqual(self.send(self.b, path, rating="5").status_code, 403)
+        with patch("reputation.time.time", return_value=time.time() + 2 * 86400):
+            self.assertEqual(self.send(self.a, path, rating="5").status_code, 403)
+            self.assertEqual(self.send(self.c, path, rating="5").status_code, 403)
+            self.assertEqual(self.send(self.b, path, rating="6").status_code, 400)
+            self.assertEqual(self.send(self.b, path, rating="4", comment="Helpful host").status_code, 200)
+            self.assertEqual(self.send(self.b, path, rating="5").status_code, 200)
+            ratings = self.c.get("/api/" + path).json
+            self.assertEqual(ratings["count"], 1)
+            self.assertEqual(ratings["average"], 5)
+            self.assertIsNone(ratings["own"])
+            self.assertNotIn("2026001", str(ratings))
+            self.assertEqual(self.app.test_client().get("/api/" + path).status_code, 401)
+
+    def test_decline_keeps_search_active_without_reoffering_the_same_match(self):
+        game = self.send(self.a, "schedule/game", **self.game).json["id"]
+        self.send(self.b, "schedule/solo", **self.game)
+        self.assertTrue(self.hub(self.b)["games"][0]["matched"])
+        self.assertEqual(self.send(self.b, f"games/{game}/decline").status_code, 200)
+        self.send(self.c, "schedule/solo", **self.game)
+        self.assertFalse(self.hub(self.b)["games"][0]["matched"])
+        self.assertEqual(len(self.hub(self.b)["requests"]), 1)
+        self.assertTrue(self.hub(self.c)["games"][0]["matched"])
+
+    def test_publication_limit_is_shared_and_expires(self):
+        listing = dict(title="Books", price="20", description="Test", category="Books",
+                       campus="Pingfeng", condition="Good")
+        start = int(time.time())
+        with patch("limits.time") as clock:
+            clock.time.return_value = start
+            self.assertEqual(self.send(self.a, "schedule/game", **self.game).status_code, 200)
+            for _ in range(4):
+                self.assertEqual(self.send(self.a, "listings", **listing).status_code, 200)
+            blocked = self.send(self.a, "listings", **listing)
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(blocked.headers["Retry-After"], "600")
+            self.assertEqual(len(self.hub(self.b)["listings"]), 4)
+            self.assertEqual(self.send(self.b, "listings", **listing).status_code, 200)
+            clock.time.return_value += 600
+            self.assertEqual(self.send(self.a, "listings", **listing).status_code, 200)
+
+    def test_verification_photo_is_private_and_removed_after_decision(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = create_app(folder, classroom=True)
+            founder, student, peer = (app.test_client() for _ in range(3))
+            for client, username in ((founder, CLASSROOM_FOUNDER),
+                                     (student, CLASSROOM_STUDENTS[0][0]),
+                                     (peer, CLASSROOM_STUDENTS[1][0])):
+                self.assertEqual(self.send(client, "account/login", username=username,
+                                           password=CLASSROOM_PASSWORD).status_code, 200)
+            self.assertEqual(self.hub(student)["user"]["verification"], "unverified")
+            photo = io.BytesIO()
+            Image.new("RGB", (200, 100), "white").save(photo, "PNG")
+            photo.seek(0)
+            response = self.send(student, "verification/submit", photo=(photo, "fixture.png"))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(self.hub(student)["user"]["verification"], "pending")
+            ticket, = founder.get("/api/admin").json["verifications"]
+            self.assertNotIn("photo", ticket)
+            path = f"/api/admin/verifications/{ticket['id']}/photo"
+            self.assertEqual(peer.get(path).status_code, 403)
+            card = founder.get(path)
+            self.assertEqual(card.mimetype, "image/webp")
+            self.assertEqual(card.headers["Cache-Control"], "private, no-store")
+            self.assertEqual(self.send(founder, f"admin/verifications/{ticket['id']}",
+                                       decision="approve").status_code, 200)
+            self.assertEqual(founder.get(path).status_code, 404)
+            self.assertEqual(self.hub(student)["user"]["verification"], "approved")
+            listings = self.hub(peer)["listings"]
+            self.assertTrue(any(row["verified"] and row["name"] == "Lin Wei" for row in listings))
+
+    def test_banning_hides_content_and_unbanning_restores_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = create_app(folder, classroom=True)
+            founder, student, peer = (app.test_client() for _ in range(3))
+            student_id = CLASSROOM_STUDENTS[0][0]
+            for client, username in ((founder, CLASSROOM_FOUNDER),
+                                     (student, student_id),
+                                     (peer, CLASSROOM_STUDENTS[1][0])):
+                self.assertEqual(self.send(client, "account/login", username=username,
+                                           password=CLASSROOM_PASSWORD).status_code, 200)
+            post = self.send(student, "posts", kind="Lost", title="Notebook",
+                             category="Books", campus="Pingfeng", location="Library",
+                             event_date=today().isoformat(), description="Test note").json["id"]
+            self.send(student, "schedule/game", **(self.game | {"location": "Moderation test"}))
+            maya_listing = next(r for r in self.hub(peer)["listings"] if r["mine"])
+            reviews = f"/api/reviews/listing/{maya_listing['id']}"
+            self.assertEqual(peer.get(reviews).json["count"], 1)
+            before = {r["id"] for r in self.hub(peer)["listings"]}
+            self.assertEqual(self.send(founder, "admin/action", action="Ban", username=student_id,
+                                       reason="Classroom test").status_code, 200)
+            hidden = self.hub(peer)
+            self.assertLess(len(hidden["listings"]), len(before))
+            self.assertFalse(any(game["location"] == "Moderation test" for game in hidden["games"]))
+            self.assertEqual(peer.get(f"/api/posts/{post}").status_code, 404)
+            self.assertEqual(peer.get(reviews).json["count"], 0)
+            self.assertFalse(any(room["kind"] == "listing" for room in hidden["rooms"]))
+            self.assertEqual(self.send(founder, "admin/action", action="Unban", username=student_id,
+                                       reason="Classroom test").status_code, 200)
+            self.assertEqual({r["id"] for r in self.hub(peer)["listings"]}, before)
+            self.assertEqual(peer.get(f"/api/posts/{post}").status_code, 200)
+            self.assertEqual(peer.get(reviews).json["count"], 1)
+
+    def test_seller_review_requires_a_sold_listing_and_two_way_chat(self):
+        listing = self.send(
+            self.a, "listings", title="Test", price="20", category="Books",
+            campus="Pingfeng", condition="Good", description="Textbook"
+        ).json["id"]
+        path = f"reviews/listing/{listing}"
+        room = self.send(self.b, f"contact/listing/{listing}").json["id"]
+        self.send(self.b, f"rooms/{room}", body="Can I pick this up tomorrow?")
+        self.send(self.a, f"listings/{listing}/sold")
+        self.assertEqual(self.send(self.b, path, rating="5").status_code, 403)
+        self.send(self.a, f"rooms/{room}", body="Yes, meet at the library.")
+        self.assertEqual(self.send(self.a, path, rating="5").status_code, 403)
+        self.assertEqual(self.send(self.c, path, rating="5").status_code, 404)
+        response = self.send(self.b, path, rating="5", comment="Easy pickup")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["own"]["comment"], "Easy pickup")
+        self.send(self.a, f"listings/{listing}/reopen")
+        self.assertEqual(self.send(self.b, path, rating="1").status_code, 403)
+        self.assertEqual(self.a.get("/api/" + path).json["average"], 5)
 
     def test_content_retries_are_saved_once(self):
         def submit(user, path, key, fields):

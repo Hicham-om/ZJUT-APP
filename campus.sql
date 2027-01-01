@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS invites (
  game INTEGER REFERENCES games(id) ON DELETE CASCADE,
  PRIMARY KEY(request,game)
 );
+CREATE TABLE IF NOT EXISTS declined_invites (
+ owner TEXT NOT NULL REFERENCES accounts(owner),
+ game INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+ PRIMARY KEY (owner,game)
+);
 CREATE TABLE IF NOT EXISTS listings (
  id INTEGER PRIMARY KEY AUTOINCREMENT, seller TEXT NOT NULL,
  title TEXT NOT NULL, category TEXT NOT NULL, campus TEXT NOT NULL,
@@ -74,3 +79,41 @@ CREATE TABLE IF NOT EXISTS reads (
  last_id INTEGER NOT NULL, PRIMARY KEY(room,owner)
 );
 CREATE TABLE IF NOT EXISTS versions (name TEXT PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS reviews (
+ kind TEXT NOT NULL CHECK (kind IN ('game','listing')),
+ target INTEGER NOT NULL,
+ reviewer TEXT NOT NULL REFERENCES accounts(owner),
+ recipient TEXT NOT NULL REFERENCES accounts(owner),
+ rating INTEGER NOT NULL CHECK (rating IN (1,2,3,4,5)),
+ comment TEXT NOT NULL DEFAULT '' CHECK (length(comment) <= 500),
+ updated INTEGER NOT NULL,
+ demo INTEGER NOT NULL DEFAULT 0 CHECK (demo IN (0,1)),
+ PRIMARY KEY (kind,target,reviewer),
+ CHECK (reviewer != recipient)
+);
+CREATE INDEX IF NOT EXISTS reviews_by_recipient ON reviews(recipient,kind,updated DESC);
+
+CREATE TABLE IF NOT EXISTS student_verifications (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ owner TEXT NOT NULL UNIQUE REFERENCES accounts(owner),
+ student TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+ photo BLOB,
+ updated INTEGER NOT NULL,
+ CHECK ((status='pending') = (photo IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS verification_queue ON student_verifications(status,id);
+CREATE VIEW IF NOT EXISTS verified_students AS
+ SELECT v.owner FROM student_verifications v JOIN accounts a
+ ON a.owner=v.owner AND a.username=v.student
+ WHERE v.status='approved';
+CREATE VIEW IF NOT EXISTS hidden_authors AS
+ SELECT owner FROM access_control WHERE banned=1 AND owner IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS publication_attempts (
+ owner TEXT NOT NULL REFERENCES accounts(owner),
+ created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS publications_by_author ON publication_attempts(owner,created);
+CREATE INDEX IF NOT EXISTS publications_expiry ON publication_attempts(created);
