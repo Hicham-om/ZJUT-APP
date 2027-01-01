@@ -117,3 +117,45 @@ CREATE TABLE IF NOT EXISTS publication_attempts (
 );
 CREATE INDEX IF NOT EXISTS publications_by_author ON publication_attempts(owner,created);
 CREATE INDEX IF NOT EXISTS publications_expiry ON publication_attempts(created);
+
+CREATE TABLE IF NOT EXISTS social_profiles (
+ owner TEXT PRIMARY KEY REFERENCES accounts(owner),
+ username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+ share_student_id INTEGER NOT NULL DEFAULT 0 CHECK (share_student_id IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS social_posts (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ owner TEXT NOT NULL REFERENCES social_profiles(owner),
+ body TEXT NOT NULL CHECK (length(body) <= 600),
+ photo BLOB,
+ created INTEGER NOT NULL,
+ demo INTEGER NOT NULL DEFAULT 0 CHECK (demo IN (0,1)),
+ CHECK (length(body)>0 OR photo IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS social_posts_author ON social_posts(owner,id DESC);
+CREATE TABLE IF NOT EXISTS social_follows (
+ follower TEXT NOT NULL REFERENCES social_profiles(owner),
+ followed TEXT NOT NULL REFERENCES social_profiles(owner),
+ PRIMARY KEY (follower,followed),
+ CHECK (follower != followed)
+);
+CREATE INDEX IF NOT EXISTS social_followers ON social_follows(followed,follower);
+CREATE TABLE IF NOT EXISTS social_likes (
+ post INTEGER NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+ owner TEXT NOT NULL REFERENCES social_profiles(owner),
+ PRIMARY KEY (post,owner)
+);
+CREATE TABLE IF NOT EXISTS social_comments (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ post INTEGER NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+ owner TEXT NOT NULL REFERENCES social_profiles(owner),
+ body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 400),
+ created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS social_post_comments ON social_comments(post,id);
+
+CREATE TABLE IF NOT EXISTS publishing_pauses (
+ owner TEXT PRIMARY KEY REFERENCES accounts(owner),
+ until INTEGER NOT NULL,
+ reason TEXT NOT NULL
+);

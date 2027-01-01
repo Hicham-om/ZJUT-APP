@@ -38,7 +38,9 @@ Five failed password attempts for a student ID within five minutes pause passwor
 
 After registration, students can submit an image of their university student card or booklet. Existing accounts can use **Profile → Verify student ID**. Founders and admins inspect requests in **Admin dashboard → Student verification**. Approval adds a badge beside the student’s name. The image is removed from the review table after approval, rejection, or withdrawal. A corrected student ID needs a fresh verification. The app uses local storage, so use fictional IDs for classroom demos and keep any real verification database and backups private.
 
-An account can create up to five listings, reports, hosted games, and matchmaking requests combined in any ten-minute window. Edits and messages do not count toward this posting limit. A ban hides the account’s posts, listings, hosted games, reviews, and chat messages from other students. Unbanning restores the hidden content.
+An account can create up to five listings, reports, hosted games, matchmaking requests, and social posts combined in any ten-minute window. Edits and messages do not count toward this posting limit. A ban hides the account’s posts, listings, hosted games, reviews, and chat messages from other students. Unbanning restores hidden content.
+
+Founders and admins can open **Moderate post** on a game, report, listing, or social post. Choose removal, a publishing pause, or both. Use **Admin dashboard → Accounts** to set or lift a publishing pause by account. Staff choose a duration and record a reason. Students on a publishing pause can still sign in, find and join games, and send private messages.
 
 ## Build from source
 
@@ -54,7 +56,7 @@ $LASTEXITCODE
 
 ## Classroom demo
 
-Open **Classroom demo** from the desktop menu. It opens a separate window and creates its own SQLite database at `%LOCALAPPDATA%\ZJUT APP\Classroom demo\instance`. The demo keeps your changes between launches.
+Choose **Switch to Classroom demo** from the desktop menu. It opens its own SQLite database at `%LOCALAPPDATA%\ZJUT APP\Classroom demo\instance`. The EXE remembers the last mode when it reopens. To see the same game and team chat, sign in as both Demo Founder and the student in Classroom demo. Use **Switch to regular app** to return to your regular accounts.
 
 Click **Demo sign-in details** for the fictional credentials. Each demo account uses `ZjutDemo-704!`.
 
@@ -80,6 +82,12 @@ Use **Host reviews** on a game to see the host’s rating. After the game ends, 
 The Classroom demo has labeled five-star and one-star examples for Lin Wei and Maya Chen. Sign in as either student and open **My games** to explore the completed game examples, or open a listing starting with **Demo** in Marketplace to see seller reviews.
 
 New listings, Lost & Found reports and messages carry a unique request ID. If the original submission was saved and its response was lost, retrying the same draft refreshes the saved content. SQLite stores each request ID once per account.
+
+## Social
+
+Sign in and open **Social** to choose a username. From the campus feed, students can publish text or photos, like posts, and leave comments. Use **Search by username** to open a student’s profile, follow them, or start a private conversation. **Following** shows posts from the students you follow and your own posts. Your own profile shows your student ID. Sharing it with other signed-in Social accounts is optional.
+
+In the Classroom demo, Lin Wei, Maya Chen, and Sami Noor already have Social profiles and labeled sample posts. Their usernames are `@linwei`, `@mayachen`, and `@saminoor`.
 
 Signed-out visitors see only fictional examples. Photos come from [ZJUT Library and Pexels](docs/photos.md). No stock photo depicts a verified ZJUT listing. Check university photo permissions before public distribution.
 

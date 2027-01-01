@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from flask import abort, g, request, send_file, session
 
 import matchmaking
-from limits import reserve_publication
+from limits import publishing_status, require_can_publish, reserve_publication
 from submissions import claim_submission
 
 SPORTS = [
@@ -230,6 +230,8 @@ def register(app, db, upload, campuses, zone):
             ))
             user["student"] = mine
             user["role"] = g.role
+            pause = publishing_status(db(), me())
+            user["publishing_pause"] = dict(pause) if pause else None
         games = rows(
             """SELECT g.id,sport,g.campus,location,start,finish,level,capacity,notes,sample,cancelled,
              host=? mine,name, host IN (SELECT owner FROM verified_students) verified,
@@ -279,7 +281,7 @@ def register(app, db, upload, campuses, zone):
                    FROM rooms t LEFT JOIN profiles p ON p.owner=CASE WHEN t.a=? THEN t.b ELSE t.a END
                    LEFT JOIN listings l ON t.kind='listing' AND l.id=t.target
                    LEFT JOIN posts f ON t.kind='post' AND f.id=t.target
-                   WHERE t.a=? OR (t.b=? AND EXISTS (SELECT 1 FROM messages WHERE room=t.id))
+                   WHERE t.a=? OR (t.b=? AND (t.kind='social' OR EXISTS (SELECT 1 FROM messages WHERE room=t.id)))
                          OR t.kind='team' ORDER BY latest DESC""",
                 (me(),) * 6,
             ):
@@ -288,7 +290,9 @@ def register(app, db, upload, campuses, zone):
         return {
             "user": user,
             "visibility_revision": db().execute(
-                "SELECT COALESCE(MAX(id),0) FROM admin_events WHERE action IN ('Ban','Unban')"
+                """SELECT COALESCE(MAX(id),0) FROM admin_events
+                   WHERE action IN ('Ban','Unban','Remove Lost & Found post','Remove marketplace listing',
+                                    'Remove game','Remove social post')"""
             ).fetchone()[0],
             "games": games,
             "listings": listings,
@@ -401,7 +405,7 @@ def register(app, db, upload, campuses, zone):
                     .fetchone()
                 ):
                     abort(409, "Already posted")
-                reserve_publication(db(), me())
+                reserve_publication(db(), me(), public=False)
                 gid = (
                     db()
                     .execute(
@@ -489,6 +493,8 @@ def register(app, db, upload, campuses, zone):
         )
         with db():
             if lid:
+                db().execute("BEGIN IMMEDIATE")
+                require_can_publish(db(), me())
                 if (
                     not db()
                     .execute(

@@ -3,6 +3,7 @@
 import time
 
 from flask import abort, request, session
+from limits import require_can_publish
 
 
 def review_subject(conn, kind, target, viewer):
@@ -56,6 +57,7 @@ def register(app, db):
             if request.method == "POST":
                 if not eligible:
                     abort(403)
+                require_can_publish(conn, viewer)
                 rating = request.form.get("rating", "")
                 comment = request.form.get("comment", "").strip()
                 if rating not in ("1", "2", "3", "4", "5") or len(comment) > 500:

@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 
-from PySide6.QtCore import QEvent, QProcess, QProcessEnvironment, QTimer, QUrl, Qt
+from PySide6.QtCore import QEvent, QProcess, QProcessEnvironment, QSettings, QTimer, QUrl, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
@@ -46,15 +46,18 @@ def main():
     app.setApplicationName("ZJUT APP")
     app.setWindowIcon(QIcon(str(ROOT / "static/zjut.ico")))
     testing = "--smoke-test" in sys.argv
-    classroom = "--classroom-demo" in sys.argv
     sandbox = (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) if testing else None
     )
-    folder = (
+    base = (
         Path(sandbox.name) if testing else Path(os.environ["LOCALAPPDATA"]) / "ZJUT APP"
     )
-    if classroom:
-        folder = folder / "Classroom demo"
+    base.mkdir(parents=True, exist_ok=True)
+    settings = QSettings(str(base / "desktop.ini"), QSettings.Format.IniFormat)
+    classroom = "--classroom-demo" in sys.argv or (
+        "--regular-app" not in sys.argv and settings.value("mode") == "classroom"
+    )
+    folder = base / "Classroom demo" if classroom else base
     folder.mkdir(parents=True, exist_ok=True)
     web = create_app(folder / "instance", classroom=classroom)
     if testing and classroom:
@@ -105,22 +108,24 @@ def main():
             QMessageBox.information(window, "Fictional classroom accounts", "\n".join(accounts))
 
         window.menuBar().addAction("Demo sign-in details", show_accounts)
-    else:
-        def open_classroom():
-            process = QProcess(window)
-            process.setProgram(sys.executable)
-            arguments = [] if getattr(sys, "frozen", False) else [str(ROOT / "desktop.py")]
-            process.setArguments([*arguments, "--classroom-demo"])
-            environment = QProcessEnvironment.systemEnvironment()
-            # The new PyInstaller process must outlive the first window if it is closed.
-            environment.insert("PYINSTALLER_RESET_ENVIRONMENT", "1")
-            process.setProcessEnvironment(environment)
-            started = process.startDetached()
-            process.deleteLater()
-            if not started:
-                QMessageBox.warning(window, "ZJUT APP", "Could not open the classroom demo.")
+    def switch_mode():
+        process = QProcess(window)
+        process.setProgram(sys.executable)
+        arguments = [] if getattr(sys, "frozen", False) else [str(ROOT / "desktop.py")]
+        process.setArguments([*arguments, "--regular-app" if classroom else "--classroom-demo"])
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("PYINSTALLER_RESET_ENVIRONMENT", "1")
+        process.setProcessEnvironment(environment)
+        started = process.startDetached()
+        process.deleteLater()
+        if started:
+            window.close()
+        else:
+            QMessageBox.warning(window, "ZJUT APP", "Could not switch app modes.")
 
-        window.menuBar().addAction("Classroom demo", open_classroom)
+    window.menuBar().addAction(
+        "Switch to regular app" if classroom else "Switch to Classroom demo", switch_mode,
+    )
     was_maximized = False
 
     def toggle_full_screen():
@@ -154,6 +159,8 @@ def main():
     window.resize(min(1340, area.width() - 48), min(900, area.height() - 64))
     window.move(area.center() - window.rect().center())
     window.show()
+    settings.setValue("mode", "classroom" if classroom else "regular")
+    settings.sync()
     if testing:
         # Exercise the packaged resources, SQLite and a message preview without
         # reading or changing the user's database or sending any messages.
@@ -161,9 +168,9 @@ def main():
             page.runJavaScript(
                 """
             (()=>{
-              const buttons = document.querySelectorAll('nav button');
-              if(buttons.length!==3 || !document.querySelector('.games article'))return false;
-              buttons[2].click();
+              const marketplace = document.querySelector('nav [data-section="listing"]');
+              if(!marketplace || !document.querySelector('.games article'))return false;
+              marketplace.click();
               return true;
             })()""",
                 0,

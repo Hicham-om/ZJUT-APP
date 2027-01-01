@@ -282,6 +282,7 @@ def register(app, db, *, use_private_founder=True):
         conn.create_function("casefold", 1, str.casefold, deterministic=True)
         members = """FROM accounts JOIN profiles USING(owner)
             LEFT JOIN access_control USING(owner)
+            LEFT JOIN publishing_pauses pause ON pause.owner=accounts.owner AND pause.until>unixepoch()
             WHERE instr(casefold(name), :query) > 0 OR instr(casefold(username), :query) > 0"""
         with conn:
             conn.execute("BEGIN")
@@ -290,7 +291,8 @@ def register(app, db, *, use_private_founder=True):
             page = min(max(1, requested), pages)
             users = conn.execute(
                 """SELECT username,name,campus,COALESCE(role,'Student') role,COALESCE(banned,0) banned,
-                          accounts.owner IN (SELECT owner FROM verified_students) verified """
+                          accounts.owner IN (SELECT owner FROM verified_students) verified,
+                          pause.until publishing_until """
                 + members
                 + """ ORDER BY role='Founder' DESC,role='Admin' DESC,name COLLATE NOCASE,username
                       LIMIT :size OFFSET :offset""",

@@ -46,6 +46,8 @@ import {
   VerificationQueue,
   type VerificationTicket,
 } from "./verification";
+import { SocialPage } from "./social";
+import { ContentModeration, type ModerationTarget } from "./content-moderation";
 
 type Kind = "game" | "post" | "listing";
 type Game = {
@@ -113,6 +115,7 @@ type Member = {
   role: string;
   banned: number;
   verified: number;
+  publishing_until?: number | null;
 };
 type Directory = {
   page: number;
@@ -151,6 +154,7 @@ type Hub = {
     role: string;
     verification: "unverified" | "pending" | "approved" | "rejected";
     verified: number;
+    publishing_pause?: { until: number; reason: string } | null;
   };
   games: Game[];
   listings: Item[];
@@ -158,7 +162,7 @@ type Hub = {
   rooms: Room[];
   alerts: {
     id: number;
-    kind: Kind;
+    kind: Kind | "notice";
     label: string;
     target: number;
     event: string;
@@ -293,6 +297,11 @@ function App() {
   const { user, games, listings, rooms, alerts, requests } = hub;
   const staff = user?.role === "Founder" || user?.role === "Admin";
   const [adminOpen, setAdminOpen] = state(false),
+    [socialOpen, setSocialOpen] = state(false),
+    [socialRevision, setSocialRevision] = state(0),
+    [moderationTarget, setModerationTarget] = state<ModerationTarget | null>(
+      null,
+    ),
     [adminTab, setAdminTab] = state<(typeof adminTabs)[number]>("Accounts"),
     [adminPage, setAdminPage] = state(1),
     [directory, setDirectory] = state<Directory | null>(null),
@@ -302,6 +311,7 @@ function App() {
     [review, setReview] = state<{ member: Member; act: string } | null>(null);
   function dashboard() {
     close();
+    setSocialOpen(false);
     if (!adminOpen) {
       setAdminOpen(true);
       setAdminTab("Accounts");
@@ -482,10 +492,22 @@ function App() {
     close();
     reset();
     setAdminOpen(false);
+    setSocialOpen(false);
     setDirectory(null);
     setDirectoryError("");
     setPage(pg);
     window.scrollTo(0, 0);
+  }
+  function openSocial() {
+    close();
+    setAdminOpen(false);
+    setDirectory(null);
+    setSocialOpen(true);
+    window.scrollTo(0, 0);
+  }
+  function openModeration(target: ModerationTarget) {
+    setModerationTarget(target);
+    open("Moderate post or account");
   }
   function run(task: () => Promise<unknown>) {
     if (busy) return;
@@ -1198,6 +1220,17 @@ function App() {
                 )}
               </button>
             )}
+            {staff && (
+              <button
+                className="outline"
+                onClick={() =>
+                  openModeration({ kind: "game", id: g.id, label: t(g.sport) })
+                }
+              >
+                <ShieldCheck />
+                {t("Moderate post")}
+              </button>
+            )}
             {team && (
               <button className="primary" onClick={() => open("room", team.id)}>
                 <UsersRound />
@@ -1340,6 +1373,21 @@ function App() {
               >
                 <Star />
                 {t("Seller reviews")}
+              </button>
+            )}
+            {staff && (
+              <button
+                className="outline"
+                onClick={() =>
+                  openModeration({
+                    kind: post ? "post" : "listing",
+                    id: x.id,
+                    label: x.title,
+                  })
+                }
+              >
+                <ShieldCheck />
+                {t("Moderate post")}
               </button>
             )}
             {post && !done && x.contact && (
@@ -1793,7 +1841,28 @@ function App() {
                             {t(act)}
                           </button>
                         ))}
-                        {!actions.length && "—"}
+                        {member.username !== user?.student &&
+                          !member.banned &&
+                          (member.role === "Student" ||
+                            (member.role === "Admin" &&
+                              user?.role === "Founder")) && (
+                            <button
+                              disabled={busy}
+                              onClick={() =>
+                                openModeration({
+                                  username: member.username,
+                                  label: member.name,
+                                  publishingUntil: member.publishing_until,
+                                })
+                              }
+                            >
+                              {t(
+                                member.publishing_until
+                                  ? "Manage publishing pause"
+                                  : "Pause publishing",
+                              )}
+                            </button>
+                          )}
                       </div>
                     </td>
                   </tr>
@@ -1958,6 +2027,35 @@ function App() {
     );
   }
   function dialogBody() {
+    if (name === "Moderate post or account" && staff && moderationTarget) {
+      const target = moderationTarget;
+      return (
+        <ContentModeration
+          target={target}
+          busy={busy}
+          t={t}
+          submit={(data) =>
+            run(async () => {
+              if ("kind" in target) {
+                await api(
+                  "admin/content/" + target.kind + "/" + target.id,
+                  data,
+                );
+              } else {
+                data.set("username", target.username);
+                await api("admin/publishing", data);
+              }
+              close();
+              setSocialRevision((version) => version + 1);
+              if (adminOpen) reloadDirectory();
+              await refresh();
+              if (lost && !socialOpen && !adminOpen) await fetchPosts();
+              say("Done");
+            })
+          }
+        />
+      );
+    }
     if (name === "Verify student ID" && user) return studentVerification();
     if ((name === "Host reviews" || name === "Seller reviews") && modal.id) {
       return (
@@ -2033,22 +2131,29 @@ function App() {
     if (name === "report" || name === "sell") return itemForm();
     if (name === "Notifications")
       return alerts.length ? (
-        alerts.map((a) => (
-          <button
-            key={a.id}
-            className="entry"
-            onClick={() => run(() => viewItem(a.kind, a.target))}
-          >
-            <Bell />
-            <span>
-              {t(a.event)}
-              <small>
-                {t(a.label)} · {date(a.created)} {clock(a.created)}
-              </small>
-            </span>
-            <ChevronRight />
-          </button>
-        ))
+        alerts.map((a) =>
+          a.kind === "notice" ? (
+            <div className="entry" key={a.id}>
+              <Bell />
+              <span>{t(a.event)}</span>
+            </div>
+          ) : (
+            <button
+              key={a.id}
+              className="entry"
+              onClick={() => run(() => viewItem(a.kind as Kind, a.target))}
+            >
+              <Bell />
+              <span>
+                {t(a.event)}
+                <small>
+                  {t(a.label)} · {date(a.created)} {clock(a.created)}
+                </small>
+              </span>
+              <ChevronRight />
+            </button>
+          ),
+        )
       ) : (
         <small>{t("No notifications yet")}</small>
       );
@@ -2141,13 +2246,23 @@ function App() {
             {sections.map(([k, title, Icon]) => (
               <button
                 key={k}
-                aria-current={!adminOpen && page === k ? "page" : undefined}
+                aria-current={
+                  !adminOpen && !socialOpen && page === k ? "page" : undefined
+                }
+                data-section={k}
                 onClick={() => navigate(k)}
               >
                 <Icon />
                 {t(title)}
               </button>
             ))}
+            <button
+              aria-current={socialOpen ? "page" : undefined}
+              onClick={openSocial}
+            >
+              <UsersRound />
+              {t("Social")}
+            </button>
             {staff && (
               <button
                 aria-current={adminOpen ? "page" : undefined}
@@ -2213,7 +2328,68 @@ function App() {
           </div>
         </div>
       </header>
-      {adminOpen && staff ? (
+      {document.body.dataset.classroom === "true" && (
+        <div className="classroom-banner">
+          <div className="wrap">
+            <strong>{t("Classroom demo")}</strong>
+            <span>{t("Separate accounts, games, and messages")}</span>
+          </div>
+        </div>
+      )}
+      {user?.publishing_pause && (
+        <div className="publishing-banner wrap" role="status">
+          <strong>{t("Publishing is paused")}</strong>
+          <span>
+            {t("Available again")}{" "}
+            <bdi>
+              {new Date(user.publishing_pause.until * 1000).toLocaleString(
+                lang,
+                {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                  timeZone: "Asia/Shanghai",
+                },
+              )}
+            </bdi>
+            {" · "}
+            {user.publishing_pause.reason}
+          </span>
+        </div>
+      )}
+      {socialOpen ? (
+        <main className="wrap">
+          <SocialPage
+            key={user?.student || "guest"}
+            signedIn={!!user}
+            api={api}
+            t={t}
+            lang={lang}
+            login={() => {
+              pending.current = null;
+              open("Sign in");
+            }}
+            message={async (handle) => {
+              const result = await api<{ id: number }>(
+                "social/users/" + encodeURIComponent(handle) + "/message",
+                {},
+              );
+              await refresh();
+              open("room", result.id);
+            }}
+            moderate={
+              staff
+                ? (id) =>
+                    openModeration({
+                      kind: "social",
+                      id,
+                      label: t("Social post"),
+                    })
+                : undefined
+            }
+            revision={String(hub.visibility_revision) + ":" + socialRevision}
+          />
+        </main>
+      ) : adminOpen && staff ? (
         <main className="wrap">{manage()}</main>
       ) : (
         <main className="wrap">

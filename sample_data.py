@@ -111,6 +111,66 @@ def seed_review_examples(db, zone):
     return True
 
 
+def seed_social_examples(db):
+    """Seed a small feed for the fictional classroom students."""
+    names = ("linwei", "mayachen", "saminoor")
+    owners = []
+    for (student_id, name, _), handle in zip(CLASSROOM_STUDENTS, names):
+        row = db.execute(
+            """SELECT owner FROM accounts JOIN profiles USING(owner)
+               WHERE username=? AND name IN (?,?)""",
+            (student_id, name, "Demo - " + name),
+        ).fetchone()
+        if not row:
+            return False
+        owners.append((row[0], handle))
+    if not db.execute(
+        "INSERT OR IGNORE INTO versions VALUES ('classroom-social')"
+    ).rowcount:
+        return False
+
+    for owner, handle in owners:
+        if db.execute("SELECT 1 FROM social_profiles WHERE owner=?", (owner,)).fetchone():
+            continue
+        suffix = 0
+        candidate = handle
+        while db.execute("SELECT 1 FROM social_profiles WHERE username=?", (candidate,)).fetchone():
+            suffix += 1
+            candidate = f"{handle}_demo{suffix}"
+        db.execute("INSERT INTO social_profiles(owner,username) VALUES (?,?)", (owner, candidate))
+
+    lin, maya, sami = [owner for owner, _ in owners]
+    now = int(time.time())
+    examples = (
+        (sami, "Small progress still counts, especially on days nobody sees it.", 135),
+        (maya, "Quiet study tip: the library is usually calmer right after lunch. I finally finished my data structures notes there today.", 90),
+        (lin, "Anyone up for a relaxed football session at Pingfeng after class? Beginners welcome.", 45),
+        (sami, "I’m looking for a study partner to go through SQL joins this week. Send me a message if you’re working on them too.", 20),
+    )
+    posts = []
+    for owner, body, minutes_ago in examples:
+        posts.append(db.execute(
+            "INSERT INTO social_posts(owner,body,created,demo) VALUES (?,?,?,1)",
+            (owner, body, now - minutes_ago * 60),
+        ).lastrowid)
+    db.executemany(
+        "INSERT OR IGNORE INTO social_follows VALUES (?,?)",
+        ((lin, maya), (maya, sami), (sami, lin)),
+    )
+    db.executemany(
+        "INSERT OR IGNORE INTO social_likes VALUES (?,?)",
+        ((posts[0], lin), (posts[1], sami), (posts[2], maya), (posts[2], sami)),
+    )
+    db.executemany(
+        "INSERT INTO social_comments(post,owner,body,created) VALUES (?,?,?,?)",
+        (
+            (posts[2], maya, "I can join after 5. Which field are you thinking?", now - 1800),
+            (posts[3], lin, "I’m reviewing them too. Let’s start with a few examples from the lab.", now - 600),
+        ),
+    )
+    return True
+
+
 def seed(db, zone):
     # Photo number, minutes ago, kind, title, category, campus, location, details
     examples = [

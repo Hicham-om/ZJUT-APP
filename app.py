@@ -17,9 +17,11 @@ from werkzeug.security import generate_password_hash
 import campus
 import moderation
 import reputation
+import social
+import staff_content
 import verification
-from limits import reserve_publication
-from sample_data import seed, seed_classroom, seed_review_examples
+from limits import PublishingPaused, require_can_publish, reserve_publication
+from sample_data import seed, seed_classroom, seed_review_examples, seed_social_examples
 from submissions import claim_submission
 
 ROOT = Path(__file__).resolve().parent
@@ -134,6 +136,7 @@ def create_app(folder=None, demo=True, *, classroom=False):
         if classroom:
             seed_classroom(connection)
             seed_review_examples(connection, CHINA)
+            seed_social_examples(connection)
         connection.execute(
             "INSERT OR IGNORE INTO profiles SELECT owner,'Student','Pingfeng' FROM accounts"
         )
@@ -164,6 +167,8 @@ def create_app(folder=None, demo=True, *, classroom=False):
     moderation.register(app, db, use_private_founder=not classroom)
     reputation.register(app, db)
     verification.register(app, db, uploaded_photo)
+    social.register(app, db, uploaded_photo)
+    staff_content.register(app, db)
 
     @app.before_request
     def prepare():
@@ -211,6 +216,8 @@ def create_app(folder=None, demo=True, *, classroom=False):
     @app.errorhandler(HTTPException)
     def error(exc):
         message = exc.description
+        if isinstance(exc, PublishingPaused):
+            return jsonify(error=message, until=exc.until, reason=exc.reason), 403
         if isinstance(exc, TooManyRequests) and exc.retry_after is not None:
             return (
                 jsonify(error=message, retry_after=exc.retry_after),
@@ -233,7 +240,7 @@ def create_app(folder=None, demo=True, *, classroom=False):
 
     @app.get("/")
     def index():
-        return render_template("campus.html")
+        return render_template("campus.html", classroom=classroom)
 
     @app.get("/api/posts")
     def board():
@@ -336,6 +343,8 @@ def create_app(folder=None, demo=True, *, classroom=False):
             id=post_id, photo=uploaded_photo(), remove=request.form.get("remove") == "1"
         )
         with db():
+            db().execute("BEGIN IMMEDIATE")
+            require_can_publish(db(), session["owner"])
             db().execute(
                 """
                 UPDATE posts SET kind=:kind, title=:title, category=:category,

@@ -4,7 +4,7 @@ Allow about seven minutes for the talk and two minutes for the live demo. In des
 
 ## Before you present
 
-Download the EXE and PowerPoint from the GitHub release before class. Start the EXE and choose **Classroom demo**. **Demo sign-in details** lists the fictional Founder and student accounts. Use this separate window when sharing your screen.
+Download the EXE and PowerPoint from the GitHub release before class. Start the EXE and choose **Switch to Classroom demo** if the regular app opens. **Demo sign-in details** lists the fictional Founder and student accounts. The EXE remembers the last mode, so close and reopen it in advance to confirm you can return to the same demo.
 
 ## Talk
 
@@ -96,7 +96,8 @@ For campus use, we would move authentication and data to a shared server, connec
 2. Sign out from Profile and sign in as Maya Chen. Select **Find a match** and offer football at Pingfeng tomorrow from 16:00 to 19:00. Open the new match, show the team at nine, and choose **Confirm spot**. Point to ten. Show that a chess request at 17:00 is blocked and one starting at 18:00 is accepted.
 3. For a second example, have Lin publish a bicycle listing before class. As Maya, open that listing, select **Send a message** and ask about the price. Switch to Lin to show the reply. Built-in sample listings have a chat preview.
 4. Sign in as Demo Founder and open **Admin dashboard** in the top navigation. Search for Lin in **Accounts**, choose **Make admin**, and show the audit entry in **Recent changes**. Return to **Accounts** to choose **Remove admin**. Open Sami Noor’s sample case under **ID requests**. Explain the identity check, then use `D31282400004` to demonstrate **Correct ID**.
-5. End with the main engineering lesson. “A student can correct their login without losing their history, because the app ties records to a stable account key.”
+5. Open **Social** as Lin Wei to show the sample feed. Search for `@mayachen`, open her profile and send a private message. Return as Demo Founder, create a social username if needed, and use **Moderate post** to show the removal and publishing-pause options. Explain that a paused student can still join a game and use team chat.
+6. End with the main engineering lesson. “A student can correct their login without losing their history, because the app ties records to a stable account key.”
 
 ## Questions the professor may ask
 

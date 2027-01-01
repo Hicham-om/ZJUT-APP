@@ -75,6 +75,8 @@ lucide-react/dist/esm/icons/chevron-right.js:
 lucide-react/dist/esm/icons/clock-3.js:
 lucide-react/dist/esm/icons/earth.js:
 lucide-react/dist/esm/icons/flower-2.js:
+lucide-react/dist/esm/icons/heart.js:
+lucide-react/dist/esm/icons/image-plus.js:
 lucide-react/dist/esm/icons/image.js:
 lucide-react/dist/esm/icons/layout-grid.js:
 lucide-react/dist/esm/icons/leaf.js:
