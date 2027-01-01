@@ -138,6 +138,12 @@ Description|描述|الوصف|Описание
 Contact or pickup instructions|联系方式或领取说明|التواصل أو تعليمات الاستلام|Контакт или место встречи
 Visible to other accounts. Leave out student IDs.|其他用户可见，请勿填写学号。|تظهر للحسابات الأخرى. لا تذكر رقمك الجامعي.|Доступно другим пользователям. Не указывайте номер студента.
 Photo (optional)|照片（选填）|صورة (اختياري)|Фото (необязательно)
+Choose photo|选择照片|اختر صورة|Выбрать фото
+Replace photo|更换照片|استبدل الصورة|Заменить фото
+Clear selected photo|清除所选照片|أزل الصورة المحددة|Убрать выбранное фото
+JPG, PNG or WebP|JPG、PNG 或 WebP|JPG أو PNG أو WebP|JPG, PNG или WebP
+Pingfeng Library|屏峰图书馆|مكتبة بينغفنغ|Библиотека Пинфэн
+Front of Pingfeng Library|屏峰图书馆正面|واجهة مكتبة بينغفنغ|Фасад библиотеки Пинфэн
 Remove photo|移除照片|إزالة الصورة|Удалить фото
 Publish|发布|نشر|Опубликовать
 Edit|编辑|تعديل|Изменить

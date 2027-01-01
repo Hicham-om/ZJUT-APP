@@ -1,10 +1,12 @@
 # ZJUT APP
 
-A local student project for Zhejiang University of Technology. It has three sections and a shared inbox. English is the default. Use the language selector for Simplified Chinese, Arabic with right-to-left layout or Russian. Posts and messages stay in the language their authors used.
+A local student project for Zhejiang University of Technology. It includes Play Together, Lost & Found, Marketplace, Social, and a shared inbox. English is the default. Use the language selector for Simplified Chinese, Arabic with right-to-left layout or Russian. Posts and messages stay in the language their authors used.
 
 ![Play Together](docs/play.png)
 
 [Lost and Found](docs/lost.png) · [Marketplace](docs/market.png) · [中文](docs/chinese.png) · [العربية](docs/arabic.png) · [Русский](docs/russian.png)
+
+[Compare the three color palettes](docs/palettes.html). The desktop build uses Campus Press, with distinct colors for each section and the original Pingfeng Library photo.
 
 ## Software Engineering Lab
 

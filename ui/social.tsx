@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Heart,
-  ImagePlus,
   MessageCircle,
   Search,
   ShieldCheck,
@@ -10,6 +9,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { StudentBadge } from "./verification";
+import { PhotoPicker } from "./photo-picker";
 
 type Person = { name: string; username: string; verified: number };
 type Profile = Person & {
@@ -646,16 +646,7 @@ export function SocialPage({
                   />
                 </label>
                 <div className="social-compose-footer">
-                  <label className="social-attachment">
-                    <ImagePlus />
-                    {t("Photo (optional)")}
-                    <input
-                      type="file"
-                      name="photo"
-                      accept="image/jpeg,image/png,image/webp"
-                      disabled={busy}
-                    />
-                  </label>
+                  <PhotoPicker label="Photo (optional)" t={t} disabled={busy} />
                   <button className="primary" disabled={busy}>
                     {t("Publish")}
                   </button>

@@ -1,0 +1,76 @@
+:root {
+  --cobalt-600: #3049c9;
+  --cobalt-800: #2338a4;
+  --cobalt-50: #e9edfc;
+  --rust-700: #a4472d;
+  --rust-900: #70321f;
+  --rust-50: #faeadf;
+  --jade-700: #0a705c;
+  --jade-900: #084d42;
+  --jade-50: #e0f1eb;
+  --berry-700: #89396a;
+  --berry-900: #64274e;
+  --berry-50: #f7e8f1;
+  --slate-700: #404e78;
+  --slate-900: #283654;
+  --slate-50: #e9edf7;
+
+  --ui-ink: #1b2235;
+  --ui-muted: #52596c;
+  --ui-canvas: #f7f3ec;
+  --ui-surface: #fffdf9;
+  --ui-well: #f3efe8;
+  --ui-line: #ded9d0;
+  --ui-field-line: #a09bad;
+  --ui-shadow: #1b223522;
+  --ui-overlay: #1b223560;
+  --ui-on-color: #fffdf9;
+  --ui-brand: var(--cobalt-600);
+  --ui-accent: var(--cobalt-600);
+  --ui-accent-dark: var(--cobalt-800);
+  --ui-accent-soft: var(--cobalt-50);
+  --ui-highlight: #f4b353;
+  --ui-info: #29418b;
+  --ui-info-soft: #e9efff;
+  --ui-success: #286735;
+  --ui-success-soft: #e4f0dd;
+  --ui-danger: #a13343;
+  --ui-danger-soft: #fae6e8;
+  --ui-warning: #725018;
+  --ui-warning-soft: #fff1ce;
+  --ui-warning-line: #e8cd9c;
+}
+
+:root[data-season="Winter"] {
+  --ui-canvas: #f0f2f8;
+}
+:root[data-season="Spring"] {
+  --ui-canvas: #f2f3ed;
+}
+:root[data-season="Summer"] {
+  --ui-canvas: #faf4e8;
+}
+:root[data-season="Autumn"] {
+  --ui-canvas: #f8efe7;
+}
+
+:root[data-section="post"] {
+  --ui-accent: var(--rust-700);
+  --ui-accent-dark: var(--rust-900);
+  --ui-accent-soft: var(--rust-50);
+}
+:root[data-section="listing"] {
+  --ui-accent: var(--jade-700);
+  --ui-accent-dark: var(--jade-900);
+  --ui-accent-soft: var(--jade-50);
+}
+:root[data-section="social"] {
+  --ui-accent: var(--berry-700);
+  --ui-accent-dark: var(--berry-900);
+  --ui-accent-soft: var(--berry-50);
+}
+:root[data-section="admin"] {
+  --ui-accent: var(--slate-700);
+  --ui-accent-dark: var(--slate-900);
+  --ui-accent-soft: var(--slate-50);
+}

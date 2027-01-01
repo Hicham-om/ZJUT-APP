@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZJUT APP color palettes</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; padding: clamp(20px, 5vw, 68px); color: #1b2235; background: #f7f3ec; font: 16px/1.5 "Segoe UI", sans-serif }
+    main { max-width: 1250px; margin-inline: auto }
+    header { border-top: 3px solid #3049c9; padding-top: 18px; margin-bottom: 25px }
+    header small { color: #2338a4; font-weight: 700 }
+    h1 { font: 700 clamp(39px, 7vw, 68px)/1 Georgia, serif; letter-spacing: -.045em; margin: 8px 0 }
+    p { margin: 0 }
+    .palettes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px }
+    article { display: flex; flex-direction: column; gap: 14px; border: 1px solid #ded9d0; border-radius: 13px; background: #fffdf9; overflow: hidden }
+    .sample { padding: 20px; min-height: 143px; background: var(--base); border-bottom: 1px solid #ded9d0 }
+    .sample h2 { font: 700 30px/1.1 Georgia, serif; margin: 10px 0 0 }
+    .sample span { display: inline-block; padding: 4px 8px; border-radius: 5px; background: var(--tone); color: white; font-size: 12px; font-weight: 700 }
+    .sample div { display: flex; gap: 5px; margin: 12px 0 0 }
+    .sample i { width: 27px; height: 7px; border-radius: 2px; background: var(--sample) }
+    .content { display: grid; gap: 11px; padding: 0 18px 17px; flex: 1 }
+    .content p { color: #52596c; font-size: 14px }
+    ul { list-style: none; padding: 0; margin: 0 }
+    li { display: grid; grid-template-columns: 28px minmax(0,1fr) auto; gap: 8px; align-items: center; padding-block: 6px; border-top: 1px solid #eee9e0; font-size: 13px }
+    .swatch { width: 24px; height: 24px; border-radius: 4px; background: var(--sample); border: 1px solid #1b223526 }
+    code { font-size: 12px; color: #52596c }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <small>ZJUT APP</small>
+    <h1>Color palettes</h1>
+    <p>Three directions for the campus app. The first is used in the updated desktop build.</p>
+  </header>
+  <div class="palettes">
+    <article style="--base:#F7F3EC;--tone:#3049C9">
+      <div class="sample">
+        <span>In the app</span>
+        <h2>Campus Press</h2>
+        <div aria-hidden="true"><i style="--sample:#3049C9"></i><i style="--sample:#A4472D"></i><i style="--sample:#0A705C"></i><i style="--sample:#89396A"></i><i style="--sample:#F4B353"></i></div>
+      </div>
+      <div class="content">
+        <p>Warm paper and a clear color for each section.</p>
+        <ul>
+          <li><i class="swatch" style="--sample:#3049C9"></i>Play Together <code>#3049C9</code></li>
+          <li><i class="swatch" style="--sample:#A4472D"></i>Lost &amp; Found <code>#A4472D</code></li>
+          <li><i class="swatch" style="--sample:#0A705C"></i>Marketplace <code>#0A705C</code></li>
+          <li><i class="swatch" style="--sample:#89396A"></i>Social <code>#89396A</code></li>
+          <li><i class="swatch" style="--sample:#F4B353"></i>Highlight <code>#F4B353</code></li>
+          <li><i class="swatch" style="--sample:#F7F3EC"></i>Paper <code>#F7F3EC</code></li>
+        </ul>
+      </div>
+    </article>
+    <article style="--base:#F8F0E3;--tone:#842F48">
+      <div class="sample">
+        <span>Alternative</span>
+        <h2>Library Hour</h2>
+        <div aria-hidden="true"><i style="--sample:#842F48"></i><i style="--sample:#375C49"></i><i style="--sample:#3D4D70"></i><i style="--sample:#C6923F"></i><i style="--sample:#F8F0E3"></i></div>
+      </div>
+      <div class="content">
+        <p>Burgundy, forest green, and brass for a quieter look.</p>
+        <ul>
+          <li><i class="swatch" style="--sample:#842F48"></i>Burgundy <code>#842F48</code></li>
+          <li><i class="swatch" style="--sample:#375C49"></i>Forest <code>#375C49</code></li>
+          <li><i class="swatch" style="--sample:#3D4D70"></i>Slate blue <code>#3D4D70</code></li>
+          <li><i class="swatch" style="--sample:#C6923F"></i>Brass <code>#C6923F</code></li>
+          <li><i class="swatch" style="--sample:#F8F0E3"></i>Cream <code>#F8F0E3</code></li>
+        </ul>
+      </div>
+    </article>
+    <article style="--base:#EFF3F7;--tone:#514298">
+      <div class="sample">
+        <span>Alternative</span>
+        <h2>Courtyard</h2>
+        <div aria-hidden="true"><i style="--sample:#514298"></i><i style="--sample:#AE442F"></i><i style="--sample:#226E67"></i><i style="--sample:#203047"></i><i style="--sample:#EFF3F7"></i></div>
+      </div>
+      <div class="content">
+        <p>Cooler surfaces with iris, terracotta, and sea green.</p>
+        <ul>
+          <li><i class="swatch" style="--sample:#514298"></i>Iris <code>#514298</code></li>
+          <li><i class="swatch" style="--sample:#AE442F"></i>Terracotta <code>#AE442F</code></li>
+          <li><i class="swatch" style="--sample:#226E67"></i>Sea green <code>#226E67</code></li>
+          <li><i class="swatch" style="--sample:#203047"></i>Ink <code>#203047</code></li>
+          <li><i class="swatch" style="--sample:#EFF3F7"></i>Mist <code>#EFF3F7</code></li>
+        </ul>
+      </div>
+    </article>
+  </div>
+</main>
+</body>
+</html>

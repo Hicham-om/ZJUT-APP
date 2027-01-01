@@ -47,6 +47,7 @@ import {
   type VerificationTicket,
 } from "./verification";
 import { SocialPage } from "./social";
+import { PhotoPicker } from "./photo-picker";
 import { ContentModeration, type ModerationTarget } from "./content-moderation";
 
 type Kind = "game" | "post" | "listing";
@@ -365,6 +366,13 @@ function App() {
     [campus, setCampus] = state(""),
     [filter, setFilter] = state(""),
     [sort, setSort] = state("Newest first");
+  effect(() => {
+    document.documentElement.dataset.section = socialOpen
+      ? "social"
+      : adminOpen && staff
+        ? "admin"
+        : page;
+  }, [page, socialOpen, adminOpen, staff]);
   const [query, setQuery] = state(""),
     [kind, setKind] = state(""),
     [posts, setPosts] = state<Item[]>([]),
@@ -1027,9 +1035,12 @@ function App() {
             "Only staff can open the image. The app removes it from the review queue after a decision. This app stores data on this device.",
           )}
         </small>
-        {input("photo", "Student card image", "file", "", {
-          accept: "image/jpeg,image/png,image/webp",
-        })}
+        <PhotoPicker
+          label="Student card image"
+          t={t}
+          required
+          disabled={busy}
+        />
       </>,
       async (data) => {
         await action("verification/submit", data, true);
@@ -1101,10 +1112,7 @@ function App() {
             defaultValue={x?.description}
           />
         </label>
-        {input("photo", "Photo (optional)", "file", "", {
-          required: false,
-          accept: "image/jpeg,image/png,image/webp",
-        })}
+        <PhotoPicker label="Photo (optional)" t={t} disabled={busy} />
         {post && x?.has_photo ? (
           <label className="row">
             <input type="checkbox" name="remove" value="1" />
@@ -2258,6 +2266,7 @@ function App() {
             ))}
             <button
               aria-current={socialOpen ? "page" : undefined}
+              data-section="social"
               onClick={openSocial}
             >
               <UsersRound />
@@ -2266,6 +2275,7 @@ function App() {
             {staff && (
               <button
                 aria-current={adminOpen ? "page" : undefined}
+                data-section="admin"
                 onClick={dashboard}
               >
                 <ShieldCheck />
@@ -2396,7 +2406,7 @@ function App() {
           <section className={page === "listing" ? "hero market" : "hero"}>
             {season === "Winter" && (
               <div className="snow" aria-hidden="true">
-                {Array.from({ length: 29 }, (_, i) => (
+                {Array.from({ length: 12 }, (_, i) => (
                   <span
                     key={i}
                     style={{
@@ -2465,6 +2475,13 @@ function App() {
                 </div>
               )}
             </div>
+            <figure className="hero-photo">
+              <img
+                src="/static/pingfeng-library.jpg"
+                alt={t("Front of Pingfeng Library")}
+              />
+              <figcaption>{t("Pingfeng Library")}</figcaption>
+            </figure>
           </section>
           {game &&
             requests.map((r) => (
