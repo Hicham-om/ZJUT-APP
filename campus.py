@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from flask import abort, g, request, send_file, session
 
 import matchmaking
+from submissions import claim_submission
 
 SPORTS = [
     "Football",
@@ -197,6 +198,12 @@ def register(app, db, upload, campuses, zone):
         ):
             abort(409, "Time conflict")
 
+    def clear_overlapping_requests(start, finish):
+        db().execute(
+            "DELETE FROM requests WHERE owner=? AND start<? AND finish>?",
+            (me(), finish, start),
+        )
+
     @app.get("/api/hub")
     def hub():
         user = None
@@ -262,8 +269,16 @@ def register(app, db, upload, campuses, zone):
                 (me(), now()),
             ),
             "alerts": rows(
-                "SELECT id,event,kind,target,label,created,seen FROM alerts WHERE owner=? ORDER BY id DESC LIMIT 100",
-                (me(),),
+                """SELECT a.id,event,kind,target,label,created,seen FROM alerts a
+                   WHERE a.owner=? AND (a.event!='Match found' OR EXISTS (
+                       SELECT 1 FROM invites i JOIN requests r ON r.id=i.request
+                       JOIN games g ON g.id=i.game
+                       WHERE i.game=a.target AND r.owner=a.owner
+                         AND NOT g.cancelled AND g.start>?
+                         AND g.initial+(SELECT count(*) FROM players WHERE game=g.id)<g.capacity
+                   ))
+                   ORDER BY a.id DESC LIMIT 100""",
+                (me(), now()),
             ),
         }
 
@@ -317,9 +332,9 @@ def register(app, db, upload, campuses, zone):
             abort(400, "Invalid fields")
         with db():
             db().execute("BEGIN IMMEDIATE")
+            conflict(start, finish)
             fields = (me(), sport, campus, start, finish, level)
             if mode == "game":
-                conflict(start, finish)
                 gid = (
                     db()
                     .execute(
@@ -339,6 +354,7 @@ def register(app, db, upload, campuses, zone):
                     "INSERT INTO rooms(kind,target,title,a,b) VALUES('team',?,?,'','')",
                     (gid, sport),
                 )
+                clear_overlapping_requests(start, finish)
             else:
                 if (
                     db()
@@ -392,10 +408,7 @@ def register(app, db, upload, campuses, zone):
                     abort(409, "No longer available")
                 conflict(game["start"], game["finish"])
                 db().execute("INSERT INTO players VALUES (?,?)", (gid, me()))
-                db().execute(
-                    """DELETE FROM requests WHERE owner=? AND start<? AND finish>?""",
-                    (me(), game["finish"], game["start"]),
-                )
+                clear_overlapping_requests(game["start"], game["finish"])
                 alert(db(), host, "Player joined", "game", gid, game["sport"])
                 if filled + 1 == game["capacity"]:
                     for u in team | {me()}:
@@ -441,6 +454,7 @@ def register(app, db, upload, campuses, zone):
                 ):
                     abort(403, "Not allowed")
             else:
+                claim_submission(db(), me())
                 lid = (
                     db()
                     .execute(
@@ -507,6 +521,7 @@ def register(app, db, upload, campuses, zone):
                 abort(403, "Not allowed")
             if request.method == "POST":
                 if "body" in request.form:
+                    claim_submission(db(), me())
                     db().execute(
                         "INSERT INTO messages(room,author,body,created) VALUES(?,?,?,?)",
                         (rid, me(), value("body", 1500), now()),

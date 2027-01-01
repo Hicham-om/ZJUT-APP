@@ -12,11 +12,12 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, render_template, request, send_file, session
 from PIL import Image, ImageOps
 from werkzeug.exceptions import HTTPException
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import generate_password_hash
 
 import campus
 import moderation
-from sample_data import seed
+from sample_data import seed, seed_classroom
+from submissions import claim_submission
 
 ROOT = Path(__file__).resolve().parent
 CHINA = timezone(timedelta(hours=8))
@@ -101,7 +102,7 @@ def fields():
     return data
 
 
-def create_app(folder=None, demo=True):
+def create_app(folder=None, demo=True, *, classroom=False):
     app = Flask(__name__)
     folder = Path(folder or ROOT / "instance")
     folder.mkdir(parents=True, exist_ok=True)
@@ -109,6 +110,7 @@ def create_app(folder=None, demo=True):
     if not key.exists():
         key.write_bytes(secrets.token_bytes(32))
     app.config.update(
+        TRUSTED_HOSTS=["127.0.0.1", "localhost"],
         SECRET_KEY=key.read_bytes(),
         MAX_CONTENT_LENGTH=8 * 1024**2,
         SESSION_COOKIE_NAME="zjut_finds",
@@ -123,6 +125,8 @@ def create_app(folder=None, demo=True):
         if fresh and demo:
             seed(connection, CHINA)
         campus.initialize(connection, ROOT, demo, CHINA)
+        if classroom:
+            seed_classroom(connection)
         connection.execute(
             "INSERT OR IGNORE INTO profiles SELECT owner,'Student','Pingfeng' FROM accounts"
         )
@@ -150,7 +154,7 @@ def create_app(folder=None, demo=True):
                 (title, body, number),
             )
     campus.register(app, db, uploaded_photo, CAMPUSES, CHINA)
-    moderation.register(app, db)
+    moderation.register(app, db, use_private_founder=not classroom)
 
     @app.before_request
     def prepare():
@@ -201,7 +205,7 @@ def create_app(folder=None, demo=True):
         if exc.code == 413 or "photo" in message:
             message = "Check the image (JPEG, PNG or WebP, up to 8 MB)."
         elif exc.code == 401 and request.endpoint == "account":
-            message = "Invalid ID"
+            message = moderation.SIGN_IN_ERROR
         elif exc.code == 409 and request.endpoint == "account":
             message = "ID in use"
         elif exc.code == 404:
@@ -236,7 +240,7 @@ def create_app(folder=None, demo=True):
             conditions.append(f"""instr(lower(p.title||' '||p.location||' '||p.campus
                                ||' '||p.category||' '||p.description), :term{i}) > 0""")
         order = "ASC" if args.get("sort") == "old" else "DESC"
-        params["offset"] = max(0, args.get("offset", 0, type=int))
+        params["offset"] = min(2**63 - 1, max(0, args.get("offset", 0, type=int)))
         rows = (
             db()
             .execute(
@@ -288,6 +292,7 @@ def create_app(folder=None, demo=True):
             owner=session["owner"], created=int(time.time()), photo=uploaded_photo()
         )
         with db():
+            claim_submission(db(), session["owner"])
             cursor = db().execute(
                 """
                 INSERT INTO posts (owner,kind,title,category,campus,location,event_date,
@@ -350,33 +355,36 @@ def create_app(folder=None, demo=True):
             abort(400, "Refresh the page before changing accounts.")
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
-        if (
-            not re.fullmatch(r"[a-zA-Z0-9]{4,24}", username)
-            or not 8 <= len(password) <= 128
-        ):
-            abort(400, "Invalid ID")
+        if not re.fullmatch(r"[a-zA-Z0-9]{4,24}", username):
+            abort(400, "Use 4–24 letters or digits for your student ID")
+        if action == "register" and not 8 <= len(password) <= 128:
+            abort(400, "Use 8–128 characters for your password")
         guest = session["owner"]
         owner = secrets.token_hex(24)
         config = app.config.get("FOUNDER")
-        reserved = moderation.reserved(config, username)
-        if action == "register" and reserved:
+        if action == "register" and moderation.reserved(config, username):
             abort(409)
         if action == "login":
-            row = (
-                db()
-                .execute("SELECT * FROM accounts WHERE username=?", (username,))
-                .fetchone()
-            )
-            if reserved:
-                row = moderation.founder_login(
-                    db(), config, username, password, owner, row
+            # Serialize the password check and counter update across concurrent requests.
+            with db() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                wait = moderation.retry_after(conn, username, int(time.time()))
+                if wait:
+                    return moderation.timeout_response(wait)
+                row = (
+                    moderation.authenticate(conn, config, username, password, owner)
+                    if 8 <= len(password) <= 128 else None
                 )
-            if not row or not check_password_hash(row["password_hash"], password):
-                abort(401, "Check your username and password and try again.")
-            owner, username = row["owner"], row["username"]
-            member = moderation.access(db(), owner)
-            if member["banned"]:
-                abort(403)
+                if not row:
+                    wait = moderation.record_failure(conn, username, int(time.time()))
+                    if wait:
+                        return moderation.timeout_response(wait)
+                    return {"error": moderation.SIGN_IN_ERROR}, 401
+                owner, username = row["owner"], row["username"]
+                member = moderation.access(conn, owner)
+                if member["banned"]:
+                    abort(403)
+                moderation.reset_attempts(conn, username)
         try:
             with db():
                 if action == "register":

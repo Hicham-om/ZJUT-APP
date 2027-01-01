@@ -4,11 +4,51 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import time
 from pathlib import Path
 
 from flask import abort, g, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
+
+
+ATTEMPT_LIMIT = 5
+ATTEMPT_WINDOW = 300
+LOCKOUT_SECONDS = 60
+SIGN_IN_ERROR = "Check your student ID and password"
+DUMMY_VERIFIER = generate_password_hash(secrets.token_hex(32))
+
+
+def retry_after(conn, username, now):
+    conn.execute("DELETE FROM password_attempts WHERE expires<=?", (now,))
+    row = conn.execute(
+        "SELECT expires FROM password_attempts WHERE username=? AND failures>=?",
+        (username, ATTEMPT_LIMIT),
+    ).fetchone()
+    return row["expires"] - now if row else 0
+
+
+def record_failure(conn, username, now):
+    row = conn.execute(
+        """INSERT INTO password_attempts(username,failures,expires) VALUES (?,1,?)
+           ON CONFLICT(username) DO UPDATE SET failures=failures+1,
+           expires=CASE WHEN failures+1>=? THEN ? ELSE expires END
+           RETURNING failures""",
+        (username, now + ATTEMPT_WINDOW, ATTEMPT_LIMIT, now + LOCKOUT_SECONDS),
+    ).fetchone()
+    return LOCKOUT_SECONDS if row["failures"] >= ATTEMPT_LIMIT else 0
+
+
+def reset_attempts(conn, username):
+    conn.execute("DELETE FROM password_attempts WHERE username=?", (username,))
+
+
+def timeout_response(seconds):
+    return (
+        {"error": "Too many attempts. Try again in {seconds}s.", "retry_after": seconds},
+        429,
+        {"Retry-After": str(seconds)},
+    )
 
 
 def reserved(config, username):
@@ -18,35 +58,41 @@ def reserved(config, username):
     )
 
 
-def founder_login(conn, config, username, password, owner, row):
+def authenticate(conn, config, username, password, owner):
+    row = conn.execute(
+        "SELECT * FROM accounts WHERE username=?", (username,)
+    ).fetchone()
     # A local password change overrides the portable verifier on this installation.
-    if row and access(conn, row["owner"])["role"] == "Founder":
+    needs_activation = reserved(config, username) and (
+        row is None or access(conn, row["owner"])["role"] != "Founder"
+    )
+    if needs_activation:
+        verifier = config["verifier"]
+    else:
+        verifier = row["password_hash"] if row else DUMMY_VERIFIER
+    if not check_password_hash(verifier, password):
+        return None
+    if not needs_activation:
         return row
-    if not check_password_hash(config["verifier"], password):
-        abort(401)
-    if row and not check_password_hash(row["password_hash"], password):
-        abort(403)
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-        if not vacant(conn):
-            abort(403)
-        if row:
-            owner = row["owner"]
-        else:
-            conn.execute(
-                "INSERT INTO accounts VALUES(?,?,?)",
-                (owner, username, generate_password_hash(password)),
-            )
-            conn.execute(
-                "INSERT INTO profiles VALUES(?,?,?)",
-                (owner, config["name"], config["campus"]),
-            )
+    if not vacant(conn) or (row and not check_password_hash(row["password_hash"], password)):
+        return None
+    if row:
+        owner = row["owner"]
+    else:
         conn.execute(
-            """INSERT INTO access_control(owner,role,epoch) VALUES(?,'Founder',1)
-            ON CONFLICT(owner) DO UPDATE SET role='Founder',epoch=epoch+1,banned=0""",
-            (owner,),
+            "INSERT INTO accounts VALUES(?,?,?)",
+            (owner, username, generate_password_hash(password)),
         )
-        record(conn, owner, owner, "Activate founder")
+        conn.execute(
+            "INSERT INTO profiles VALUES(?,?,?)",
+            (owner, config["name"], config["campus"]),
+        )
+    conn.execute(
+        """INSERT INTO access_control(owner,role,epoch) VALUES(?,'Founder',1)
+        ON CONFLICT(owner) DO UPDATE SET role='Founder',epoch=epoch+1,banned=0""",
+        (owner,),
+    )
+    record(conn, owner, owner, "Activate founder")
     return conn.execute("SELECT * FROM accounts WHERE owner=?", (owner,)).fetchone()
 
 
@@ -81,10 +127,12 @@ def record(conn, actor, target, action, reason=""):
     )
 
 
-def register(app, db):
+def register(app, db, *, use_private_founder=True):
     bundle = Path(__file__).with_name("founder.json")
     app.config["FOUNDER"] = (
-        json.loads(bundle.read_text(encoding="utf-8")) if bundle.exists() else None
+        json.loads(bundle.read_text(encoding="utf-8"))
+        if use_private_founder and bundle.exists()
+        else None
     )
 
     @app.post("/api/password")
@@ -96,11 +144,20 @@ def register(app, db):
         owner = session["owner"]
         with db() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            account = active(conn)
+            if not account:
+                abort(403)
+            username = account["username"]
+            wait = retry_after(conn, username, int(time.time()))
+            if wait:
+                return timeout_response(wait)
             stored = conn.execute(
                 "SELECT password_hash FROM accounts WHERE owner=?", (owner,)
             ).fetchone()
-            if not active(conn) or not check_password_hash(stored[0], old):
-                abort(403)
+            if not 8 <= len(old) <= 128 or not check_password_hash(stored[0], old):
+                wait = record_failure(conn, username, int(time.time()))
+                return timeout_response(wait) if wait else ({"error": SIGN_IN_ERROR}, 403)
+            reset_attempts(conn, username)
             conn.execute(
                 "UPDATE accounts SET password_hash=? WHERE owner=?",
                 (generate_password_hash(new), owner),
@@ -216,14 +273,34 @@ def register(app, db):
     def dashboard():
         if g.role not in ("Admin", "Founder"):
             abort(403)
-        users = db().execute("""SELECT username,name,campus,COALESCE(role,'Student') role,COALESCE(banned,0) banned
-            FROM accounts JOIN profiles USING(owner) LEFT JOIN access_control USING(owner)
-            ORDER BY role='Founder' DESC,role='Admin' DESC,name COLLATE NOCASE""")
+        size = 20
+        requested = request.args.get("page", 1, type=int)
+        query = request.args.get("q", "")[:64].strip().casefold()
+        conn = db()
+        conn.create_function("casefold", 1, str.casefold, deterministic=True)
+        members = """FROM accounts JOIN profiles USING(owner)
+            LEFT JOIN access_control USING(owner)
+            WHERE instr(casefold(name), :query) > 0 OR instr(casefold(username), :query) > 0"""
+        with conn:
+            conn.execute("BEGIN")
+            total = conn.execute("SELECT count(*) " + members, {"query": query}).fetchone()[0]
+            pages = max(1, (total + size - 1) // size)
+            page = min(max(1, requested), pages)
+            users = conn.execute(
+                """SELECT username,name,campus,COALESCE(role,'Student') role,COALESCE(banned,0) banned """
+                + members
+                + """ ORDER BY role='Founder' DESC,role='Admin' DESC,name COLLATE NOCASE,username
+                      LIMIT :size OFFSET :offset""",
+                {"query": query, "size": size, "offset": (page - 1) * size},
+            ).fetchall()
         history = db().execute("""SELECT a.username actor,b.username target,action,reason,created
             FROM admin_events e JOIN accounts a ON a.owner=e.actor JOIN accounts b ON b.owner=e.target
             ORDER BY e.id DESC LIMIT 40""")
         return {
             "users": [dict(r) for r in users],
+            "page": page,
+            "pages": pages,
+            "total": total,
             "history": [dict(r) for r in history],
             "tickets": [
                 dict(r)

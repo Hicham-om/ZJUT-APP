@@ -104,7 +104,10 @@ type Member = {
   banned: number;
 };
 type Directory = {
-  tickets?: {
+  page: number;
+  pages: number;
+  total: number;
+  tickets: {
     id: number;
     student: string;
     holder?: string;
@@ -121,6 +124,7 @@ type Directory = {
     created: number;
   }[];
 };
+const adminTabs = ["Accounts", "ID requests", "Recent changes"] as const;
 type Hub = {
   user?: {
     name: string;
@@ -193,17 +197,35 @@ const day = (value = Date.now()) =>
 const now = () => Math.floor(Date.now() / 1000);
 const money = (fen: number) => "¥" + (fen / 100).toFixed(fen % 100 ? 2 : 0);
 const photo = (n: number) => "/static/photos/" + n + ".jpg";
-async function api<T = unknown>(path: string, data?: Data): Promise<T> {
+async function api<T = unknown>(
+  path: string,
+  data?: Data,
+  requestId?: string,
+): Promise<T> {
   const options: RequestInit = data
     ? {
         method: "POST",
-        headers: { "X-ZJUT-Request": "1" },
+        headers: {
+          "X-ZJUT-Request": "1",
+          ...(requestId ? { "X-ZJUT-Request-ID": requestId } : {}),
+        },
         body: data instanceof FormData ? data : new URLSearchParams(data),
       }
     : {};
   const res = await fetch("/api/" + path, options);
   const result = await res.json().catch(() => ({ error: "Try again" }));
-  if (!res.ok) throw Error(result.error || "Try again");
+  if (!res.ok) {
+    if (res.status === 429 && Number.isInteger(result.retry_after)) {
+      const translate = translator(document.documentElement.lang);
+      throw Error(
+        translate(result.error).replace(
+          "{seconds}",
+          String(result.retry_after),
+        ),
+      );
+    }
+    throw Error(result.error || "Try again");
+  }
   return result;
 }
 function App() {
@@ -249,26 +271,64 @@ function App() {
   });
   const { user, games, listings, rooms, alerts, requests } = hub;
   const staff = user?.role === "Founder" || user?.role === "Admin";
-  const [directory, setDirectory] = state<Directory>({
-      users: [],
-      history: [],
-    }),
+  const [adminOpen, setAdminOpen] = state(false),
+    [adminTab, setAdminTab] = state<(typeof adminTabs)[number]>("Accounts"),
+    [adminPage, setAdminPage] = state(1),
+    [directory, setDirectory] = state<Directory | null>(null),
+    [directoryError, setDirectoryError] = state(""),
+    [directoryVersion, setDirectoryVersion] = state(0),
     [term, setTerm] = state(""),
     [review, setReview] = state<{ member: Member; act: string } | null>(null);
   function dashboard() {
-    run(async () => {
-      setDirectory(await api<Directory>("admin"));
+    close();
+    if (!adminOpen) {
+      setAdminOpen(true);
+      setAdminTab("Accounts");
+      setAdminPage(1);
       setTerm("");
       setReview(null);
-      open("Admin dashboard");
-    });
+      window.scrollTo(0, 0);
+    }
+  }
+  function reloadDirectory() {
+    setDirectory(null);
+    setDirectoryError("");
+    setDirectoryVersion((version) => version + 1);
+  }
+  function changeAdminPage(next: number) {
+    setDirectory(null);
+    setDirectoryError("");
+    setReview(null);
+    setAdminPage(next);
+    window.scrollTo(0, 0);
   }
   effect(() => {
-    if (!staff && name === "Admin dashboard") {
-      setDirectory({ users: [], history: [] });
-      close();
+    if (!staff || !adminOpen) return;
+    let active = true;
+    const handle = window.setTimeout(async () => {
+      const args = new URLSearchParams({
+        page: String(adminPage),
+        q: term.trim(),
+      });
+      try {
+        const result = await api<Directory>("admin?" + args);
+        if (active) setDirectory(result);
+      } catch (e) {
+        if (active)
+          setDirectoryError(e instanceof Error ? e.message : "Try again");
+      }
+    }, 160);
+    return () => {
+      active = false;
+      window.clearTimeout(handle);
+    };
+  }, [staff, adminOpen, adminPage, term, directoryVersion, user?.student]);
+  effect(() => {
+    if (!staff) {
+      setAdminOpen(false);
+      setDirectory(null);
     }
-  }, [user?.role]);
+  }, [staff]);
   const [page, setPage] = state<Kind>("game"),
     [tab, setTab] = state("browse"),
     [campus, setCampus] = state(""),
@@ -282,6 +342,7 @@ function App() {
     [custom, setCustom] = state(false),
     [busy, setBusy] = state(false);
   const pending = ref<null | (() => void)>(null);
+  const submissionIds = ref(new WeakMap<HTMLFormElement, string>());
   const [error, setError] = state(""),
     [notice, notify] = state(""),
     [messages, setMessages] = state<Message[]>([]);
@@ -394,6 +455,9 @@ function App() {
   function navigate(pg: Kind) {
     close();
     reset();
+    setAdminOpen(false);
+    setDirectory(null);
+    setDirectoryError("");
     setPage(pg);
     window.scrollTo(0, 0);
   }
@@ -405,8 +469,28 @@ function App() {
       .catch(failure)
       .finally(() => setBusy(false));
   }
-  async function action(path: string, data: Data = {}, stay = false) {
-    await api(path, data);
+  async function submitContent<T>(
+    path: string,
+    data: Data,
+    target: HTMLFormElement,
+  ) {
+    const requestId = submissionIds.current.get(target) || crypto.randomUUID();
+    submissionIds.current.set(target, requestId);
+    try {
+      return await api<T>(path, data, requestId);
+    } catch (e) {
+      // The server has already committed this submission. Refresh the visible data.
+      if (!(e instanceof Error) || e.message !== "Already submitted") throw e;
+    }
+  }
+  async function action(
+    path: string,
+    data: Data = {},
+    stay = false,
+    target?: HTMLFormElement,
+  ) {
+    if (target) await submitContent(path, data, target);
+    else await api(path, data);
     await refresh();
     if (lost) await fetchPosts();
     if (!stay) {
@@ -417,7 +501,11 @@ function App() {
   function gameAction(g: Game, act: string) {
     if (["leave", "cancel"].includes(act) && !confirm(t("Are you sure?")))
       return;
-    run(() => action("games/" + g.id + "/" + act));
+    run(async () => {
+      await action("games/" + g.id + "/" + act, {}, true);
+      close();
+      say(act === "join" ? "Spot confirmed" : "Done");
+    });
   }
   async function viewItem(k: Kind, id: number) {
     if (k === "game") {
@@ -578,15 +666,17 @@ function App() {
   function form(
     label: string,
     children: React.ReactNode,
-    submit: (data: FormData) => Promise<unknown>,
+    submit: (data: FormData, target: HTMLFormElement) => Promise<unknown>,
   ) {
     return (
       <form
         className="stack"
+        onChange={(e) => submissionIds.current.delete(e.currentTarget)}
         onSubmit={(e) => {
           e.preventDefault();
-          const data = new FormData(e.currentTarget);
-          run(() => submit(data));
+          const target = e.currentTarget;
+          const data = new FormData(target);
+          run(() => submit(data, target));
         }}
       >
         {children}
@@ -713,6 +803,9 @@ function App() {
     const dt = new Date(Date.now() + 28800000),
       hour = dt.getUTCHours();
     const start = hour >= 21 ? 17 : Math.max(9, hour + 1);
+    const bookings = games.filter(
+      (g) => !g.cancelled && (g.mine || g.joined) && g.finish > now(),
+    );
     return form(
       solo ? "Start matching" : "Host a game",
       <>
@@ -754,6 +847,18 @@ function App() {
           {input("finish", "End", "time", start + (solo ? 2 : 1) + ":00")}
         </div>
         <small>{t("Times are in China Standard Time (UTC+8).")}</small>
+        {solo && !!bookings.length && (
+          <details className="booked-games">
+            <summary>
+              {t("Confirmed games")} ({bookings.length})
+            </summary>
+            {bookings.map((g) => (
+              <p className="line" key={g.id}>
+                {schedule(g)} · {t(g.sport)}
+              </p>
+            ))}
+          </details>
+        )}
         {!solo && (
           <>
             {input("location", "Location")}
@@ -872,10 +977,12 @@ function App() {
           </>
         )}
       </>,
-      async (data) => {
+      async (data, target) => {
         await action(
           (post ? "posts" : "listings") + (x ? "/" + x.id : ""),
           data,
+          false,
+          x ? undefined : target,
         );
         navigate(post ? "post" : "listing");
       },
@@ -959,12 +1066,20 @@ function App() {
                   !g.joined &&
                   g.occupied < g.capacity &&
                   g.start > now() && (
-                    <button
-                      className="primary"
-                      onClick={() => gameAction(g, "join")}
-                    >
-                      {t("Join game")}
-                    </button>
+                    <>
+                      {g.matched && (
+                        <small>
+                          {t("Confirm to reserve your spot for this time.")}
+                        </small>
+                      )}
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => gameAction(g, "join")}
+                      >
+                        {t(g.matched ? "Confirm spot" : "Join game")}
+                      </button>
+                    </>
                   )}
                 {!g.mine && (
                   <button
@@ -1184,6 +1299,8 @@ function App() {
               onClick={() => {
                 if (composer.current) {
                   composer.current.value = t(suggestion);
+                  if (composer.current.form)
+                    submissionIds.current.delete(composer.current.form);
                   composer.current.focus();
                   composer.current.select();
                 }
@@ -1194,6 +1311,7 @@ function App() {
           )}
         <form
           className="row"
+          onChange={(e) => submissionIds.current.delete(e.currentTarget)}
           onSubmit={(e) => {
             e.preventDefault();
             const target = e.currentTarget,
@@ -1215,11 +1333,15 @@ function App() {
               return;
             }
             run(async () => {
-              const r = await api<{ messages: Message[] }>(
-                "rooms/" + modal.id,
-                data,
-              );
+              const path = "rooms/" + modal.id;
+              const r =
+                (await submitContent<{ messages: Message[] }>(
+                  path,
+                  data,
+                  target,
+                )) ?? (await api<{ messages: Message[] }>(path));
               if (target.isConnected) {
+                submissionIds.current.delete(target);
                 target.reset();
                 setMessages(r.messages);
               }
@@ -1244,175 +1366,128 @@ function App() {
       </>
     );
   }
-  function manage() {
-    const { users, history } = directory;
-    if (review) {
-      const { member, act } = review;
-      return form(
-        act,
-        <>
-          <strong>
-            {member.name} · <bdi>{member.username}</bdi>
-          </strong>
-          {["Ban", "Unban"].includes(act) ? (
-            input("reason", "Reason", "text", "", { maxLength: 160 })
-          ) : (
-            <p>{t("Admins can ban and unban students.")}</p>
-          )}
-          <button
-            className="outline"
-            type="button"
-            onClick={() => {
-              setReview(null);
-              setError("");
-            }}
-          >
-            {t("Cancel")}
-          </button>
-        </>,
-        async (data) => {
-          data.set("username", member.username);
-          data.set("action", act);
-          await api("admin/action", data);
-          setDirectory(await api<Directory>("admin"));
-          setReview(null);
-          setError("");
-          say("Done");
-        },
-      );
-    }
+  function reviewAccount(member: Member, act: string) {
+    return form(
+      act,
+      <>
+        <strong>
+          {member.name} · <bdi>{member.username}</bdi>
+        </strong>
+        {["Ban", "Unban"].includes(act) ? (
+          input("reason", "Reason", "text", "", { maxLength: 160 })
+        ) : (
+          <p>{t("Admins can ban and unban students.")}</p>
+        )}
+        <button
+          className="outline"
+          type="button"
+          onClick={() => {
+            setReview(null);
+            setError("");
+          }}
+        >
+          {t("Cancel")}
+        </button>
+      </>,
+      async (data) => {
+        data.set("username", member.username);
+        data.set("action", act);
+        await api("admin/action", data);
+        reloadDirectory();
+        setReview(null);
+        setError("");
+        say("Done");
+      },
+    );
+  }
+  function supportRequests(tickets: Directory["tickets"]) {
+    if (!tickets.length)
+      return <p className="admin-empty">{t("No open requests")}</p>;
     return (
-      <div className="stack">
-        <div className="stats">
-          <b>{t(user!.role)}</b> · {users.length} {t("Accounts")} ·{" "}
-          {users.filter((m) => m.banned).length} {t("Banned")}
-        </div>
-        <details className="supportBox" open={!!directory.tickets?.length}>
-          <summary>
-            {t("ID requests")} ({directory.tickets?.length || 0})
-          </summary>
-          {directory.tickets?.map((x) => {
-            const handle = async (act: string, data = new FormData()) => {
-              data.set("ticket", String(x.id));
-              data.set("action", act);
-              const res = await api<{ id?: number }>("admin/support", data);
-              if (res.id) {
-                await refresh();
-                open("room", res.id);
-                return;
-              }
-              setDirectory(await api<Directory>("admin"));
-              setError("");
-              say("Done");
-            };
-            return (
-              <div className="ticket stack" key={x.id}>
-                <b>
-                  #{x.id} · <bdi>{x.student}</bdi>{" "}
-                  {x.holder && " · " + x.holder}
-                </b>
-                <p>{x.detail}</p>
-                <small>
-                  {t("Contact")} · <bdi>{x.contact}</bdi>
-                </small>
-                {x.holder && (
-                  <>
-                    <button
-                      className="outline"
-                      disabled={busy}
-                      onClick={() => run(() => handle("Contact holder"))}
-                    >
-                      {t("Contact holder")}
-                    </button>
-                    {form(
-                      "Correct ID",
-                      <>
-                        {input(
-                          "new",
-                          "Correct ID for the current holder",
-                          "text",
-                          "",
-                          {
-                            pattern: "[A-Za-z0-9]{4,24}",
-                            dir: "ltr",
-                            maxLength: 24,
-                          },
-                        )}
-                        <label className="row">
-                          <input
-                            type="checkbox"
-                            required
-                            name="verified"
-                            value="yes"
-                          />
-                          {t("I verified both identities and the new ID.")}
-                        </label>
-                      </>,
-                      (data) => handle("Correct ID", data),
-                    )}
-                  </>
-                )}
-                <button
-                  className="plain"
-                  disabled={busy}
-                  onClick={() => {
-                    if (confirm(t("Are you sure?")))
-                      run(() => handle("Close request"));
-                  }}
-                >
-                  {t("Close request")}
-                </button>
-              </div>
-            );
-          })}
-        </details>
-        <input
-          type="search"
-          placeholder={t("Name or student ID")}
-          aria-label={t("Name or student ID")}
-          value={term}
-          onChange={(e) => setTerm(e.target.value)}
-        />
-        <div className="members">
-          {users
-            .filter((m) =>
-              (m.name + " " + m.username)
-                .toLowerCase()
-                .includes(term.trim().toLowerCase()),
-            )
-            .map((m) => {
-              const ops: string[] = [];
-              if (m.role === "Student") ops.push(m.banned ? "Unban" : "Ban");
-              if (user?.role === "Founder" && m.role !== "Founder" && !m.banned)
-                ops.unshift(m.role === "Admin" ? "Remove admin" : "Make admin");
-              return (
-                <div className="member" key={m.username}>
-                  <div>
-                    <b>{m.name}</b> · {t(m.banned ? "Banned" : m.role)}
-                    <br />
-                    <small>
-                      <bdi>{m.username}</bdi> · {t(m.campus)}
-                    </small>
-                  </div>
-                  {ops.map((act) => (
-                    <button
-                      key={act}
-                      className={act === "Ban" ? "blockUser" : ""}
-                      onClick={() => {
-                        setReview({ member: m, act });
-                        if (dialog.current) dialog.current.scrollTop = 0;
-                      }}
-                    >
-                      {t(act)}
-                    </button>
-                  ))}
-                </div>
-              );
-            })}
-        </div>
-        <strong>{t("Recent changes")}</strong>
+      <div className="admin-panel">
+        {tickets.map((x) => {
+          const handle = async (act: string, data = new FormData()) => {
+            data.set("ticket", String(x.id));
+            data.set("action", act);
+            const res = await api<{ id?: number }>("admin/support", data);
+            if (res.id) {
+              await refresh();
+              open("room", res.id);
+              return;
+            }
+            reloadDirectory();
+            setError("");
+            say("Done");
+          };
+          return (
+            <div className="ticket stack" key={x.id}>
+              <b>
+                #{x.id} · <bdi>{x.student}</bdi> {x.holder && " · " + x.holder}
+              </b>
+              <p>{x.detail}</p>
+              <small>
+                {t("Contact")} · <bdi>{x.contact}</bdi>
+              </small>
+              {x.holder && (
+                <>
+                  <button
+                    className="outline"
+                    disabled={busy}
+                    onClick={() => run(() => handle("Contact holder"))}
+                  >
+                    {t("Contact holder")}
+                  </button>
+                  {form(
+                    "Correct ID",
+                    <>
+                      {input(
+                        "new",
+                        "Correct ID for the current holder",
+                        "text",
+                        "",
+                        {
+                          pattern: "[A-Za-z0-9]{4,24}",
+                          dir: "ltr",
+                          maxLength: 24,
+                        },
+                      )}
+                      <label className="row">
+                        <input
+                          type="checkbox"
+                          required
+                          name="verified"
+                          value="yes"
+                        />
+                        {t("I verified both identities and the new ID.")}
+                      </label>
+                    </>,
+                    (data) => handle("Correct ID", data),
+                  )}
+                </>
+              )}
+              <button
+                className="plain"
+                disabled={busy}
+                onClick={() => {
+                  if (confirm(t("Are you sure?")))
+                    run(() => handle("Close request"));
+                }}
+              >
+                {t("Close request")}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  function recentChanges(history: Directory["history"]) {
+    if (!history.length)
+      return <p className="admin-empty">{t("No recent changes")}</p>;
+    return (
+      <div className="admin-panel">
         {history.map((h, i) => (
-          <div key={i}>
+          <div className="ticket" key={i}>
             <bdi>{h.actor}</bdi> · {t(h.action)}
             {h.actor !== h.target && (
               <>
@@ -1427,8 +1502,244 @@ function App() {
             </small>
           </div>
         ))}
-        <small>{t("Only accounts on this device are affected.")}</small>
       </div>
+    );
+  }
+  function accountTable({ users, page: current, pages, total }: Directory) {
+    if (!users.length) return <p className="admin-empty">{t("No results")}</p>;
+    const firstPage = Math.max(1, Math.min(current - 2, pages - 4));
+    const pageNumbers = Array.from(
+      { length: Math.min(5, pages) },
+      (_, i) => firstPage + i,
+    );
+    return (
+      <>
+        <div
+          className="admin-table-scroll"
+          tabIndex={0}
+          aria-label={t("Accounts")}
+        >
+          <table className="admin-table">
+            <thead>
+              <tr>
+                {[
+                  "Display name",
+                  "Student ID",
+                  "Campus",
+                  "Role",
+                  "Actions",
+                ].map((label) => (
+                  <th
+                    key={label}
+                    scope="col"
+                    className={
+                      label === "Student ID"
+                        ? "admin-id"
+                        : label === "Campus"
+                          ? "admin-campus"
+                          : undefined
+                    }
+                  >
+                    {t(label)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((member) => {
+                const actions: string[] = [];
+                if (member.role === "Student")
+                  actions.push(member.banned ? "Unban" : "Ban");
+                if (
+                  user?.role === "Founder" &&
+                  member.role !== "Founder" &&
+                  !member.banned
+                )
+                  actions.unshift(
+                    member.role === "Admin" ? "Remove admin" : "Make admin",
+                  );
+                return (
+                  <tr key={member.username}>
+                    <th scope="row">
+                      <bdi>{member.name}</bdi>
+                      <small className="admin-compact">
+                        <bdi>{member.username}</bdi> · {t(member.campus)}
+                      </small>
+                    </th>
+                    <td className="admin-id">
+                      <bdi>{member.username}</bdi>
+                    </td>
+                    <td className="admin-campus">{t(member.campus)}</td>
+                    <td>
+                      <span
+                        className={
+                          member.banned ? "admin-role blocked" : "admin-role"
+                        }
+                      >
+                        {t(member.banned ? "Banned" : member.role)}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="admin-actions">
+                        {actions.map((act) => (
+                          <button
+                            key={act}
+                            className={act === "Ban" ? "blockUser" : ""}
+                            disabled={busy}
+                            onClick={() => {
+                              setError("");
+                              setReview({ member, act });
+                              window.scrollTo(0, 0);
+                            }}
+                          >
+                            {t(act)}
+                          </button>
+                        ))}
+                        {!actions.length && "—"}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="admin-pagination">
+          <p role="status">
+            {t("Accounts")} · {total.toLocaleString(lang)}
+            {" · "}
+            {t("Page")}{" "}
+            <bdi>
+              {current}/{pages}
+            </bdi>
+          </p>
+          {pages > 1 && (
+            <div
+              role="group"
+              className="admin-page-buttons"
+              aria-label={t("Pages")}
+            >
+              <button
+                className="outline"
+                disabled={busy || current === 1}
+                onClick={() => changeAdminPage(current - 1)}
+              >
+                {t("Previous")}
+              </button>
+              {pageNumbers.map((number) => (
+                <button
+                  key={number}
+                  className={number === current ? "primary" : "outline"}
+                  aria-current={number === current ? "page" : undefined}
+                  aria-label={t("Page") + " " + number}
+                  disabled={busy}
+                  onClick={() => number !== current && changeAdminPage(number)}
+                >
+                  {number}
+                </button>
+              ))}
+              <button
+                className="outline"
+                disabled={busy || current === pages}
+                onClick={() => changeAdminPage(current + 1)}
+              >
+                {t("Next")}
+              </button>
+            </div>
+          )}
+        </div>
+      </>
+    );
+  }
+  function manage() {
+    return (
+      <section className="admin-page" aria-labelledby="admin-heading">
+        <div className="admin-heading">
+          <div>
+            <h1 id="admin-heading">{t("Admin dashboard")}</h1>
+            <p>{t("Only accounts on this device are affected.")}</p>
+          </div>
+          <span className="admin-role">
+            <ShieldCheck />
+            {t(user!.role)}
+          </span>
+        </div>
+        <div
+          className="tabs admin-tabs"
+          role="group"
+          aria-label={t("Admin dashboard")}
+        >
+          {adminTabs.map((view) => (
+            <button
+              key={view}
+              aria-pressed={adminTab === view}
+              disabled={busy}
+              onClick={() => {
+                setReview(null);
+                setError("");
+                setAdminTab(view);
+              }}
+            >
+              {t(view)}
+              {view === "ID requests" && !!directory?.tickets.length && (
+                <span>{directory.tickets.length}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        {adminTab === "Accounts" && (
+          <label className="admin-search">
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              placeholder={t("Name or student ID")}
+              aria-label={t("Name or student ID")}
+              value={term}
+              maxLength={64}
+              disabled={busy}
+              onChange={(e) => {
+                setTerm(e.target.value);
+                setDirectory(null);
+                setDirectoryError("");
+                setReview(null);
+                setError("");
+                setAdminPage(1);
+              }}
+            />
+          </label>
+        )}
+        {review && (
+          <div className="admin-panel admin-review">
+            <h2>{t(review.act)}</h2>
+            {reviewAccount(review.member, review.act)}
+          </div>
+        )}
+        {error && !name && (
+          <p className="error" role="alert">
+            {t(error)}
+          </p>
+        )}
+        {directoryError ? (
+          <div className="admin-empty">
+            <p role="alert">{t(directoryError)}</p>
+            <button className="outline" onClick={reloadDirectory}>
+              {t("Refresh the dashboard")}
+            </button>
+          </div>
+        ) : directory ? (
+          adminTab === "Accounts" ? (
+            accountTable(directory)
+          ) : adminTab === "ID requests" ? (
+            supportRequests(directory.tickets)
+          ) : (
+            recentChanges(directory.history)
+          )
+        ) : (
+          <p className="admin-empty" role="status">
+            {t("Loading")}
+          </p>
+        )}
+      </section>
     );
   }
   function dialogBody() {
@@ -1477,7 +1788,6 @@ function App() {
         </>,
         (data) => action("password", data),
       );
-    if (name === "Admin dashboard" && staff) return manage();
     if (["Sign in", "Register", "Profile"].includes(name)) return account();
     if (name === "Host a game" || name === "Find a match") return gameForm();
     if (name === "game" && selected) return gameDetail(selected);
@@ -1590,25 +1900,24 @@ function App() {
             {sections.map(([k, title, Icon]) => (
               <button
                 key={k}
-                aria-current={page === k ? "page" : undefined}
+                aria-current={!adminOpen && page === k ? "page" : undefined}
                 onClick={() => navigate(k)}
               >
                 <Icon />
                 {t(title)}
               </button>
             ))}
-          </nav>
-          <div className="actions">
             {staff && (
               <button
-                className="round staff"
-                title={t("Admin dashboard")}
-                aria-label={t("Admin dashboard")}
+                aria-current={adminOpen ? "page" : undefined}
                 onClick={dashboard}
               >
                 <ShieldCheck />
+                {t("Admin dashboard")}
               </button>
             )}
+          </nav>
+          <div className="actions">
             <label className="lang">
               <Globe2 />
               <span>{lang.split("-")[0].toUpperCase()}</span>
@@ -1663,284 +1972,293 @@ function App() {
           </div>
         </div>
       </header>
-      <main className="wrap">
-        <section className={page === "listing" ? "hero market" : "hero"}>
-          {season === "Winter" && (
-            <div className="snow" aria-hidden="true">
-              {Array.from({ length: 29 }, (_, i) => (
-                <span
-                  key={i}
-                  style={{
-                    left: ((i * 41) % 101) + "%",
-                    top: ((i * 29) % 97) + "%",
-                    animationDelay: -i * 0.67 + "s",
-                    animationDuration: 6 + (i % 7) + "s",
-                    width: 2 + (i % 5),
-                  }}
-                />
-              ))}
-            </div>
-          )}
-          <div className="copy">
-            <p className="uni">
-              <MapPin />
-              {t("Zhejiang University of Technology")}
-            </p>
-            <h1>
-              {t(
-                game
-                  ? "Play Together"
-                  : lost
-                    ? "Lost & Found"
-                    : "Campus Marketplace",
-              )}
-              <SeasonIcon className="rays" aria-label={t(season)} />
-            </h1>
-            {game ? (
-              <>
-                <p>{t("Find teammates and join games on campus.")}</p>
-                <div className="row">
-                  <button
-                    className="primary"
-                    onClick={() => auth(() => open("Find a match"))}
-                  >
-                    <Shuffle />
-                    {t("Find a match")}
-                  </button>
-                  <button
-                    className="outline"
-                    onClick={() => auth(() => open("Host a game"))}
-                  >
-                    <Plus />
-                    {t("Host a game")}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="row search">
-                <Search />
-                <input
-                  type="search"
-                  aria-label={t("Search")}
-                  placeholder={t("Search items or places")}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                <button
-                  className="primary"
-                  onClick={() => auth(() => open(lost ? "report" : "sell"))}
-                >
-                  <Plus />
-                  {t(lost ? "Report an item" : "Sell an item")}
-                </button>
+      {adminOpen && staff ? (
+        <main className="wrap">{manage()}</main>
+      ) : (
+        <main className="wrap">
+          <section className={page === "listing" ? "hero market" : "hero"}>
+            {season === "Winter" && (
+              <div className="snow" aria-hidden="true">
+                {Array.from({ length: 29 }, (_, i) => (
+                  <span
+                    key={i}
+                    style={{
+                      left: ((i * 41) % 101) + "%",
+                      top: ((i * 29) % 97) + "%",
+                      animationDelay: -i * 0.67 + "s",
+                      animationDuration: 6 + (i % 7) + "s",
+                      width: 2 + (i % 5),
+                    }}
+                  />
+                ))}
               </div>
             )}
-          </div>
-        </section>
-        {game &&
-          requests.map((r) => (
-            <div className="request" key={r.id}>
-              <span>
-                <b>
-                  {t("Looking for a game")} · {t(r.sport)}
-                </b>
-                <p className="line">
-                  {schedule(r)} · {t(r.campus)}
-                </p>
-              </span>
-              <button
-                onClick={() => run(() => action("requests/" + r.id + "/stop"))}
-              >
-                {t("Stop matching")}
-              </button>
-            </div>
-          ))}
-        <div className="tools">
-          <div className="tabs">
-            {(game ? ["browse", "mine"] : ["browse", "saved", "mine"]).map(
-              (k) => (
-                <button
-                  key={k}
-                  aria-pressed={tab === k}
-                  onClick={() =>
-                    k === "browse" ? setTab(k) : auth(() => setTab(k))
-                  }
-                >
-                  {t(
-                    k === "browse"
-                      ? game
-                        ? "Upcoming games"
-                        : "Browse"
-                      : k === "saved"
-                        ? "Saved"
-                        : game
-                          ? "My games"
-                          : "My posts",
-                  )}
-                </button>
-              ),
-            )}
-          </div>
-          <div className="filters">
-            {lost && select("All items", ["Lost", "Found"], kind, setKind)}
-            {select("All campuses", campuses, campus, setCampus)}
-            {select(
-              game ? "All sports" : "All categories",
-              categories,
-              filter,
-              setFilter,
-            )}
-            {!game &&
-              select(
-                "Newest first",
-                lost
-                  ? ["Newest first", "Oldest first"]
-                  : [
-                      "Newest first",
-                      "Oldest first",
-                      "Lowest price",
-                      "Highest price",
-                    ],
-                sort,
-                setSort,
-                false,
-              )}
-          </div>
-        </div>
-        {game ? (
-          <div className="grid games">
-            {visibleGames.map((g) => (
-              <article key={g.id}>
-                <div className="photo">
-                  {gamePhoto(g)}
-                  <span className={"badge " + (g.matched ? "match" : "")}>
-                    {gameStatus(g)}
-                  </span>
-                </div>
-                <div className="info">
-                  <h2>
+            <div className="copy">
+              <p className="uni">
+                <MapPin />
+                {t("Zhejiang University of Technology")}
+              </p>
+              <h1>
+                {t(
+                  game
+                    ? "Play Together"
+                    : lost
+                      ? "Lost & Found"
+                      : "Campus Marketplace",
+                )}
+                <SeasonIcon className="rays" aria-label={t(season)} />
+              </h1>
+              {game ? (
+                <>
+                  <p>{t("Find teammates and join games on campus.")}</p>
+                  <div className="row">
                     <button
-                      className="cover"
-                      onClick={() => open("game", g.id)}
+                      className="primary"
+                      onClick={() => auth(() => open("Find a match"))}
                     >
-                      {t(g.sport)}
+                      <Shuffle />
+                      {t("Find a match")}
                     </button>
-                  </h2>
-                  <p className="line">{schedule(g)}</p>
-                  <p className="line">
-                    <MapPin />
-                    {t(g.location)} · {t(g.campus)}
-                  </p>
-                  <div className="bottom">
-                    <span>
-                      <UsersRound />
-                      <bdi>
-                        {g.occupied}/{g.capacity}
-                      </bdi>{" "}
-                      {t("Players")}
-                    </span>
-                    <button className="soft" onClick={() => open("game", g.id)}>
-                      {t(
-                        g.matched && !g.joined && g.occupied < g.capacity
-                          ? "Match found"
-                          : "Details",
-                      )}
-                      <ChevronRight />
+                    <button
+                      className="outline"
+                      onClick={() => auth(() => open("Host a game"))}
+                    >
+                      <Plus />
+                      {t("Host a game")}
                     </button>
                   </div>
+                </>
+              ) : (
+                <div className="row search">
+                  <Search />
+                  <input
+                    type="search"
+                    aria-label={t("Search")}
+                    placeholder={t("Search items or places")}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <button
+                    className="primary"
+                    onClick={() => auth(() => open(lost ? "report" : "sell"))}
+                  >
+                    <Plus />
+                    {t(lost ? "Report an item" : "Sell an item")}
+                  </button>
                 </div>
-              </article>
+              )}
+            </div>
+          </section>
+          {game &&
+            requests.map((r) => (
+              <div className="request" key={r.id}>
+                <span>
+                  <b>
+                    {t("Looking for a game")} · {t(r.sport)}
+                  </b>
+                  <p className="line">
+                    {schedule(r)} · {t(r.campus)}
+                  </p>
+                </span>
+                <button
+                  onClick={() =>
+                    run(() => action("requests/" + r.id + "/stop"))
+                  }
+                >
+                  {t("Stop matching")}
+                </button>
+              </div>
             ))}
-          </div>
-        ) : (
-          <div className="grid items">
-            {visibleItems.map((x) => (
-              <article key={x.id}>
-                <div className="photo">
-                  {itemPhoto(x, lost)}
-                  <span
-                    className={
-                      "badge " + (lost && x.kind === "Lost" ? "red" : "")
+          <div className="tools">
+            <div className="tabs">
+              {(game ? ["browse", "mine"] : ["browse", "saved", "mine"]).map(
+                (k) => (
+                  <button
+                    key={k}
+                    aria-pressed={tab === k}
+                    onClick={() =>
+                      k === "browse" ? setTab(k) : auth(() => setTab(k))
                     }
                   >
                     {t(
-                      lost
-                        ? x.resolved
-                          ? "Returned"
-                          : x.kind
-                        : x.sold
-                          ? "Sold"
-                          : x.condition,
+                      k === "browse"
+                        ? game
+                          ? "Upcoming games"
+                          : "Browse"
+                        : k === "saved"
+                          ? "Saved"
+                          : game
+                            ? "My games"
+                            : "My posts",
                     )}
-                  </span>
-                </div>
-                <button
-                  className="round save"
-                  aria-label={t("Save") + " " + t(x.title)}
-                  aria-pressed={!!x.saved}
-                  onClick={() =>
-                    auth(() =>
-                      run(() =>
-                        action(
-                          (lost ? "posts/" : "listings/") +
-                            x.id +
-                            (x.saved ? "/unsave" : "/save"),
-                          {},
-                          true,
-                        ),
-                      ),
-                    )
-                  }
-                >
-                  <Bookmark />
-                </button>
-                <div className="info">
-                  <h2>
-                    <button
-                      className="cover"
-                      onClick={() => run(() => viewItem(page, x.id))}
-                    >
-                      {t(x.title)}
-                    </button>
-                  </h2>
-                  {!lost && (
-                    <strong dir="ltr">
-                      {x.price_fen ? money(x.price_fen) : t("Free")}
-                    </strong>
-                  )}
-                  <p className="line">
-                    <MapPin />
-                    {lost ? t(x.location) + " · " : ""}
-                    {t(x.campus)}
-                  </p>
-                  {lost && (
+                  </button>
+                ),
+              )}
+            </div>
+            <div className="filters">
+              {lost && select("All items", ["Lost", "Found"], kind, setKind)}
+              {select("All campuses", campuses, campus, setCampus)}
+              {select(
+                game ? "All sports" : "All categories",
+                categories,
+                filter,
+                setFilter,
+              )}
+              {!game &&
+                select(
+                  "Newest first",
+                  lost
+                    ? ["Newest first", "Oldest first"]
+                    : [
+                        "Newest first",
+                        "Oldest first",
+                        "Lowest price",
+                        "Highest price",
+                      ],
+                  sort,
+                  setSort,
+                  false,
+                )}
+            </div>
+          </div>
+          {game ? (
+            <div className="grid games">
+              {visibleGames.map((g) => (
+                <article key={g.id}>
+                  <div className="photo">
+                    {gamePhoto(g)}
+                    <span className={"badge " + (g.matched ? "match" : "")}>
+                      {gameStatus(g)}
+                    </span>
+                  </div>
+                  <div className="info">
+                    <h2>
+                      <button
+                        className="cover"
+                        onClick={() => open("game", g.id)}
+                      >
+                        {t(g.sport)}
+                      </button>
+                    </h2>
+                    <p className="line">{schedule(g)}</p>
                     <p className="line">
-                      <Clock3 />
-                      {date(x.created)} · {clock(x.created)}
+                      <MapPin />
+                      {t(g.location)} · {t(g.campus)}
                     </p>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-        {(game ? !visibleGames.length : !visibleItems.length) && (
-          <div className="empty">
-            <h2>{t("No results")}</h2>
-            <button className="outline" onClick={reset}>
-              {t("Clear")}
+                    <div className="bottom">
+                      <span>
+                        <UsersRound />
+                        <bdi>
+                          {g.occupied}/{g.capacity}
+                        </bdi>{" "}
+                        {t("Players")}
+                      </span>
+                      <button
+                        className="soft"
+                        onClick={() => open("game", g.id)}
+                      >
+                        {t(
+                          g.matched && !g.joined && g.occupied < g.capacity
+                            ? "Match found"
+                            : "Details",
+                        )}
+                        <ChevronRight />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="grid items">
+              {visibleItems.map((x) => (
+                <article key={x.id}>
+                  <div className="photo">
+                    {itemPhoto(x, lost)}
+                    <span
+                      className={
+                        "badge " + (lost && x.kind === "Lost" ? "red" : "")
+                      }
+                    >
+                      {t(
+                        lost
+                          ? x.resolved
+                            ? "Returned"
+                            : x.kind
+                          : x.sold
+                            ? "Sold"
+                            : x.condition,
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    className="round save"
+                    aria-label={t("Save") + " " + t(x.title)}
+                    aria-pressed={!!x.saved}
+                    onClick={() =>
+                      auth(() =>
+                        run(() =>
+                          action(
+                            (lost ? "posts/" : "listings/") +
+                              x.id +
+                              (x.saved ? "/unsave" : "/save"),
+                            {},
+                            true,
+                          ),
+                        ),
+                      )
+                    }
+                  >
+                    <Bookmark />
+                  </button>
+                  <div className="info">
+                    <h2>
+                      <button
+                        className="cover"
+                        onClick={() => run(() => viewItem(page, x.id))}
+                      >
+                        {t(x.title)}
+                      </button>
+                    </h2>
+                    {!lost && (
+                      <strong dir="ltr">
+                        {x.price_fen ? money(x.price_fen) : t("Free")}
+                      </strong>
+                    )}
+                    <p className="line">
+                      <MapPin />
+                      {lost ? t(x.location) + " · " : ""}
+                      {t(x.campus)}
+                    </p>
+                    {lost && (
+                      <p className="line">
+                        <Clock3 />
+                        {date(x.created)} · {clock(x.created)}
+                      </p>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          {(game ? !visibleGames.length : !visibleItems.length) && (
+            <div className="empty">
+              <h2>{t("No results")}</h2>
+              <button className="outline" onClick={reset}>
+                {t("Clear")}
+              </button>
+            </div>
+          )}
+          {lost && more && (
+            <button
+              className="outline more"
+              onClick={() => run(() => fetchPosts(true))}
+            >
+              {t("Show more")}
             </button>
-          </div>
-        )}
-        {lost && more && (
-          <button
-            className="outline more"
-            onClick={() => run(() => fetchPosts(true))}
-          >
-            {t("Show more")}
-          </button>
-        )}
-      </main>
+          )}
+        </main>
+      )}
       <footer className="wrap">
         ZJUT APP · {t("Student project")} ·{" "}
         <a href="https://www.lib.zjut.edu.cn/2022/0622/c5733a187468/page.htm">

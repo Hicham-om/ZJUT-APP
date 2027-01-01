@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from uuid import uuid4
 
 from app import create_app, today
 
@@ -238,6 +239,23 @@ class CampusTest(unittest.TestCase):
         self.send(winner, "games/1/leave")
         self.assertEqual(self.hub(self.a)["games"][0]["occupied"], 9)
 
+    def test_confirmed_game_blocks_overlapping_searches_across_activities(self):
+        football = self.send(self.a, "schedule/game", **self.game).json["id"]
+        chess = self.game | {"sport": "Chess", "start": "17:30", "finish": "18:30"}
+        chess_game = self.send(self.c, "schedule/game", **chess).json["id"]
+        self.assertEqual(self.send(self.b, "schedule/solo", **self.game).status_code, 200)
+        self.assertEqual(self.send(self.b, "schedule/solo", **chess).status_code, 200)
+        self.assertEqual(len(self.hub(self.b)["alerts"]), 2)
+        self.assertEqual(self.send(self.b, f"games/{football}/join").status_code, 200)
+        self.assertFalse(self.hub(self.b)["requests"])
+        self.assertNotIn("Match found", [a["event"] for a in self.hub(self.b)["alerts"]])
+        self.assertEqual(self.send(self.b, "schedule/solo", **chess).status_code, 409)
+        self.assertEqual(self.send(self.b, f"games/{chess_game}/join").status_code, 409)
+        after = chess | {"start": "18:00"}
+        self.assertEqual(self.send(self.b, "schedule/solo", **after).status_code, 200)
+        self.assertEqual(self.send(self.b, f"games/{football}/leave").status_code, 200)
+        self.assertEqual(self.send(self.b, "schedule/solo", **chess).status_code, 200)
+
     def test_matching_constraints(self):
         self.send(self.a, "schedule/game", **(self.game | {"level": "Advanced"}))
         for kw in [
@@ -270,6 +288,42 @@ class CampusTest(unittest.TestCase):
         self.send(self.b, "games/1/leave")
         self.assertEqual(self.b.get("/api/rooms/1").status_code, 403)
         self.assertNotIn("2026001", str(self.hub(self.a)))
+
+    def test_content_retries_are_saved_once(self):
+        def submit(user, path, key, fields):
+            return user.post(
+                "/api/" + path, data=fields,
+                headers={"X-ZJUT-Request": "1", "X-ZJUT-Request-ID": key},
+            )
+
+        post = {
+            "kind": "Lost", "title": "Calculator", "campus": "Pingfeng",
+            "location": "Library", "event_date": today().isoformat(),
+            "category": "Electronics", "description": "Left on a table",
+        }
+        listing = {
+            "title": "Test book", "price": "20", "description": "Course",
+            "category": "Books", "campus": "Pingfeng", "condition": "Good",
+        }
+        post_key, listing_key, message_key = (str(uuid4()) for _ in range(3))
+        self.assertEqual(submit(self.a, "posts", post_key, post).status_code, 201)
+        self.assertEqual(submit(self.a, "posts", post_key, post).status_code, 409)
+        self.assertEqual(len(self.a.get("/api/posts").json["posts"]), 1)
+        self.assertEqual(
+            submit(self.a, "listings", listing_key, listing | {"price": "mistake"}).status_code, 400
+        )
+        sale = submit(self.a, "listings", listing_key, listing)
+        self.assertEqual(sale.status_code, 200)
+        self.assertEqual(submit(self.a, "listings", listing_key, listing).status_code, 409)
+        self.assertEqual(len(self.hub(self.a)["listings"]), 1)
+        room = self.send(self.b, "contact/listing/" + str(sale.json["id"])).json["id"]
+        path = f"rooms/{room}"
+        message = {"body": "Is this available?"}
+        self.assertEqual(submit(self.b, path, message_key, message).status_code, 200)
+        self.assertEqual(submit(self.b, path, message_key, message).status_code, 409)
+        self.assertEqual(len(self.a.get("/api/" + path).json["messages"]), 1)
+        self.assertEqual(submit(self.b, path, str(uuid4()), message).status_code, 200)
+        self.assertEqual(len(self.a.get("/api/" + path).json["messages"]), 2)
 
     def test_market(self):
         sale = {

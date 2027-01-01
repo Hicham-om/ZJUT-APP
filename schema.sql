@@ -8,6 +8,19 @@ CREATE TABLE IF NOT EXISTS accounts (
     password_hash TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS password_attempts (
+    username TEXT PRIMARY KEY COLLATE NOCASE,
+    failures INTEGER NOT NULL,
+    expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS password_attempts_expiry ON password_attempts(expires);
+
+CREATE TABLE IF NOT EXISTS submitted_requests (
+    owner TEXT NOT NULL REFERENCES accounts(owner),
+    request_id TEXT NOT NULL,
+    PRIMARY KEY (owner, request_id)
+);
+
 CREATE TABLE IF NOT EXISTS posts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner TEXT NOT NULL,

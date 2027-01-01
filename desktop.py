@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 
-from PySide6.QtCore import QEvent, QTimer, QUrl, Qt
+from PySide6.QtCore import QEvent, QProcess, QProcessEnvironment, QTimer, QUrl, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
 from waitress import create_server
 
 from app import ROOT, create_app
+from sample_data import CLASSROOM_FOUNDER, CLASSROOM_PASSWORD, CLASSROOM_STUDENTS
 
 
 class DesktopRequests(QWebEngineUrlRequestInterceptor):
@@ -45,14 +46,29 @@ def main():
     app.setApplicationName("ZJUT APP")
     app.setWindowIcon(QIcon(str(ROOT / "static/zjut.ico")))
     testing = "--smoke-test" in sys.argv
+    classroom = "--classroom-demo" in sys.argv
     sandbox = (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) if testing else None
     )
     folder = (
         Path(sandbox.name) if testing else Path(os.environ["LOCALAPPDATA"]) / "ZJUT APP"
     )
+    if classroom:
+        folder = folder / "Classroom demo"
     folder.mkdir(parents=True, exist_ok=True)
-    web = create_app(folder / "instance")
+    web = create_app(folder / "instance", classroom=classroom)
+    if testing and classroom:
+        client = web.test_client()
+        login = client.post(
+            "/api/account/login",
+            data={"username": CLASSROOM_FOUNDER, "password": CLASSROOM_PASSWORD},
+            headers={"X-ZJUT-Request": "1"},
+        )
+        directory = client.get("/api/admin")
+        if login.status_code != 200 or directory.status_code != 200:
+            return 4
+        if len(directory.json["users"]) != len(CLASSROOM_STUDENTS) + 1:
+            return 4
     token = secrets.token_hex(32)
 
     def private_app(environ, start_response):
@@ -80,7 +96,48 @@ def main():
             return False
 
     window = QMainWindow()
-    window.setWindowTitle("ZJUT APP")
+    window.setWindowTitle("ZJUT APP — Classroom demo" if classroom else "ZJUT APP")
+    if classroom:
+        def show_accounts():
+            accounts = [f"Founder: {CLASSROOM_FOUNDER}"]
+            accounts.extend(f"{name}: {username}" for username, name, _ in CLASSROOM_STUDENTS)
+            accounts.append(f"\nDemo password for each account: {CLASSROOM_PASSWORD}")
+            QMessageBox.information(window, "Fictional classroom accounts", "\n".join(accounts))
+
+        window.menuBar().addAction("Demo sign-in details", show_accounts)
+    else:
+        def open_classroom():
+            process = QProcess(window)
+            process.setProgram(sys.executable)
+            arguments = [] if getattr(sys, "frozen", False) else [str(ROOT / "desktop.py")]
+            process.setArguments([*arguments, "--classroom-demo"])
+            environment = QProcessEnvironment.systemEnvironment()
+            # The new PyInstaller process must outlive the first window if it is closed.
+            environment.insert("PYINSTALLER_RESET_ENVIRONMENT", "1")
+            process.setProcessEnvironment(environment)
+            started = process.startDetached()
+            process.deleteLater()
+            if not started:
+                QMessageBox.warning(window, "ZJUT APP", "Could not open the classroom demo.")
+
+        window.menuBar().addAction("Classroom demo", open_classroom)
+    was_maximized = False
+
+    def toggle_full_screen():
+        nonlocal was_maximized
+        if window.isFullScreen():
+            if was_maximized:
+                window.showMaximized()
+            else:
+                window.showNormal()
+            full_screen_action.setText("Full screen")
+        else:
+            was_maximized = window.isMaximized()
+            window.showFullScreen()
+            full_screen_action.setText("Exit full screen")
+
+    full_screen_action = window.menuBar().addAction("Full screen", toggle_full_screen)
+    full_screen_action.setShortcut("F11")
     profile = QWebEngineProfile("ZJUT", app)
     profile.setPersistentStoragePath(str(folder / "profile"))
     profile.setCachePath(str(folder / "cache"))

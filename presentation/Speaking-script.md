@@ -4,7 +4,7 @@ Allow about seven minutes for the talk and two minutes for the live demo. In des
 
 ## Before you present
 
-Download the EXE and PowerPoint from the private GitHub release before class. Start the EXE once on the laptop. Check that both demo accounts are available under the same Windows login. Use fictional names and IDs. Keep your real password and personal messages off the projector.
+Download the EXE and PowerPoint from the GitHub release before class. Start the EXE and choose **Classroom demo**. **Demo sign-in details** lists the fictional Founder and student accounts. Use this separate window when sharing your screen.
 
 ## Talk
 
@@ -92,10 +92,10 @@ For campus use, we would move authentication and data to a shared server, connec
 
 ## Live demonstration
 
-1. Sign in as Lin. In **Play Together**, choose **Host a game**. Use football at Pingfeng tomorrow from 17:00 to 18:00, any level, nine players and ten total places. Enter South football field as the location.
-2. Sign out from Profile and sign in as Sam. Select **Find a match** and offer football at Pingfeng tomorrow from 16:00 to 19:00. Open the new match. Show the team at nine, then join and point to ten.
-3. For a second example, have Lin publish a bicycle listing before class. As Sam, open that listing, select **Send a message** and ask about the price. Switch to Lin to show the reply. A built-in sample opens a preview with no real recipient.
-4. Show **Contact support** from the sign-in screen. Explain that staff verify both people before correcting an ID. Use slide 9 for the staff view if your real dashboard contains private information.
+1. Sign in as Lin Wei. In **Play Together**, choose **Host a game**. Use football at Pingfeng tomorrow from 17:00 to 18:00, any level, nine players and ten total places. Enter South football field as the location.
+2. Sign out from Profile and sign in as Maya Chen. Select **Find a match** and offer football at Pingfeng tomorrow from 16:00 to 19:00. Open the new match, show the team at nine, and choose **Confirm spot**. Point to ten. Show that a chess request at 17:00 is blocked and one starting at 18:00 is accepted.
+3. For a second example, have Lin publish a bicycle listing before class. As Maya, open that listing, select **Send a message** and ask about the price. Switch to Lin to show the reply. Built-in sample listings have a chat preview.
+4. Sign in as Demo Founder and open **Admin dashboard** in the top navigation. Search for Lin in **Accounts**, choose **Make admin**, and show the audit entry in **Recent changes**. Return to **Accounts** to choose **Remove admin**. Open Sami Noor’s sample case under **ID requests**. Explain the identity check, then use `D31282400004` to demonstrate **Correct ID**.
 5. End with the main engineering lesson. “A student can correct their login without losing their history, because the app ties records to a stable account key.”
 
 ## Questions the professor may ask
@@ -145,7 +145,7 @@ The ID typed at login is unique but editable. The app generates a separate inter
 
 Passwords use salted hashes. Python checks permissions for protected requests. The desktop service listens only on the current computer and requires a per-launch window token. A participant can read their own conversations, and the dashboard does not provide access to everyone's chats. Bans apply to accounts in this local database. They cannot verify a student's enrollment or block someone on another computer.
 
-Someone with access to the local files can read the database or change roles. The EXE includes an offline founder password verifier, so someone with the file can test guesses. Changing the local password leaves the verifier in previously distributed copies unchanged. Use a separate demo password. A campus deployment needs centralized sign-in, university verification, secure connections, access logs, backup and recovery tests.
+Someone with access to the local files can read the database or change roles. The public classroom demo uses fictional accounts in a separate database. The public EXE carries no personal founder password or verifier. A campus deployment needs centralized sign-in, university verification, secure connections, access logs, backup and recovery tests.
 
 ### What exactly did the tests prove?
 

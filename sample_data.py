@@ -1,6 +1,42 @@
-"""Fictional items for the first classroom demonstration."""
+"""Fictional posts and optional classroom accounts."""
+import secrets
 import time
 from datetime import datetime
+
+from werkzeug.security import generate_password_hash
+
+
+CLASSROOM_PASSWORD = "ZjutDemo-704!"
+CLASSROOM_FOUNDER = "D31282400000"
+CLASSROOM_STUDENTS = (
+    ("D31282400001", "Lin Wei", "Pingfeng"),
+    ("D31282400002", "Maya Chen", "Zhaohui"),
+    ("D31282400003", "Sami Noor", "Moganshan"),
+)
+
+
+def seed_classroom(db):
+    """Seed a separate demonstration database once, preserving later edits."""
+    if not db.execute("INSERT OR IGNORE INTO versions VALUES ('classroom')").rowcount:
+        return
+    accounts = ((CLASSROOM_FOUNDER, "Demo Founder", "Pingfeng"), *CLASSROOM_STUDENTS)
+    for username, name, campus in accounts:
+        owner = secrets.token_hex(24)
+        role = "Founder" if username == CLASSROOM_FOUNDER else "Student"
+        db.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?)",
+            (owner, username, generate_password_hash(CLASSROOM_PASSWORD)),
+        )
+        db.execute("INSERT INTO profiles VALUES (?, ?, ?)", (owner, name, campus))
+        db.execute("INSERT INTO access_control(owner,role) VALUES (?, ?)", (owner, role))
+
+    disputed_id = CLASSROOM_STUDENTS[-1][0]
+    db.execute(
+        """INSERT INTO support(student,contact,detail,created,target)
+           SELECT username, 'Classroom demo', 'Please correct this sample account ID.', ?, owner
+           FROM accounts WHERE username=?""",
+        (int(time.time()), disputed_id),
+    )
 
 
 def seed(db, zone):

@@ -1,6 +1,9 @@
 import io
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -50,6 +53,35 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(other.get("/api/posts?kind=Found").json["posts"], [])
         self.assertEqual(other.get("/api/posts?q=%25").json["posts"], [])
         self.assertEqual(other.get("/api/posts/1").json["contact"], "Pickup desk")
+
+    def test_password_lockout_shared_by_concurrent_attempts_and_restarts(self):
+        demo_id = "TestLockout"
+        credentials = self.creds | {"username": demo_id}
+        self.assertEqual(
+            self.send(self.app.test_client(), "account/register", **credentials).status_code, 200
+        )
+        base_time = int(time.time())
+
+        def failed_sign_in(index):
+            client = self.app.test_client()
+            username = demo_id.lower() if index % 2 else demo_id.upper()
+            return self.send(client, "account/login", username=username, password="wrong-demo-pass")
+
+        with patch("app.time") as clock:
+            clock.time.return_value = base_time
+            with ThreadPoolExecutor(6) as pool:
+                failures = list(pool.map(failed_sign_in, range(6)))
+            self.assertEqual(sorted(f.status_code for f in failures), [401] * 4 + [429] * 2)
+            restarted = create_app(self.folder, demo=False).test_client()
+            clock.time.return_value += 30
+            blocked = self.send(restarted, "account/login", **credentials)
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(blocked.headers["Retry-After"], "30")
+            self.assertEqual(
+                self.send(self.app.test_client(), "account/login", **self.creds).status_code, 200
+            )
+            clock.time.return_value += 30
+            self.assertEqual(self.send(restarted, "account/login", **credentials).status_code, 200)
 
     def test_ownership_and_return(self):
         self.send(self.a, "posts", **self.fields)
