@@ -1,10 +1,14 @@
 import { useState } from "react";
 
 export type ModerationTarget =
-  | { kind: "game" | "post" | "listing" | "social"; id: number; label: string }
+  | {
+      kind: "game" | "post" | "listing" | "social" | "study";
+      id: number;
+      label: string;
+    }
   | { username: string; label: string; publishingUntil?: number | null };
 
-const reasons = [
+export const reasons = [
   "Spam",
   "Inappropriate content",
   "Harassment",

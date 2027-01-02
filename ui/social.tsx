@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Heart,
+  Flag,
   MessageCircle,
   Search,
   ShieldCheck,
@@ -13,6 +14,7 @@ import { PhotoPicker } from "./photo-picker";
 
 type Person = { name: string; username: string; verified: number };
 type Profile = Person & {
+  demo: boolean;
   mine: boolean;
   student_id?: string;
   share_student_id?: boolean;
@@ -85,6 +87,7 @@ function SocialPost({
   t,
   lang,
   open,
+  report,
   moderate,
   onChange,
   onDelete,
@@ -94,6 +97,7 @@ function SocialPost({
   t: Translate;
   lang: string;
   open: (handle: string) => void;
+  report: (id: number) => void;
   moderate?: (id: number) => void;
   onChange: (patch: Partial<Post>) => void;
   onDelete: () => void;
@@ -180,13 +184,19 @@ function SocialPost({
         >
           <MessageCircle /> {t("Comments")} {post.comments.toLocaleString(lang)}
         </button>
+        {!post.mine && (
+          <button onClick={() => report(post.id)}>
+            <Flag />
+            {t("Report post")}
+          </button>
+        )}
         {moderate && (
           <button onClick={() => moderate(post.id)}>
             <ShieldCheck />
             {t("Moderate post")}
           </button>
         )}
-        {post.mine && (
+        {!!post.mine && (
           <button
             disabled={busy}
             onClick={() => {
@@ -281,6 +291,7 @@ export function SocialPage({
   lang,
   login,
   message,
+  report,
   moderate,
   revision,
 }: {
@@ -290,6 +301,7 @@ export function SocialPage({
   lang: string;
   login: () => void;
   message: (handle: string) => Promise<void>;
+  report: (id: number) => void;
   moderate?: (id: number) => void;
   revision: string;
 }) {
@@ -563,14 +575,20 @@ export function SocialPage({
                       >
                         {t(person.followed ? "Unfollow" : "Follow")}
                       </button>
-                      <button
-                        className="outline"
-                        disabled={busy}
-                        onClick={() => run(() => message(person.username))}
-                      >
-                        <MessageCircle />
-                        {t("Send a message")}
-                      </button>
+                      {person.demo ? (
+                        <small className="social-demo">
+                          {t("Demo profile")}
+                        </small>
+                      ) : (
+                        <button
+                          className="outline"
+                          disabled={busy}
+                          onClick={() => run(() => message(person.username))}
+                        >
+                          <MessageCircle />
+                          {t("Send a message")}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -667,6 +685,7 @@ export function SocialPage({
                     t={t}
                     lang={lang}
                     open={open}
+                    report={report}
                     moderate={moderate}
                     onChange={(patch) =>
                       setPage(

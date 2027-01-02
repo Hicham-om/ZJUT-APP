@@ -19,9 +19,10 @@ import moderation
 import reputation
 import social
 import staff_content
+import study
 import verification
 from limits import PublishingPaused, require_can_publish, reserve_publication
-from sample_data import seed, seed_classroom, seed_review_examples, seed_social_examples
+from sample_data import seed, seed_community, seed_classroom, seed_review_examples, seed_social_examples
 from submissions import claim_submission
 
 ROOT = Path(__file__).resolve().parent
@@ -137,9 +138,12 @@ def create_app(folder=None, demo=True, *, classroom=False):
             seed_classroom(connection)
             seed_review_examples(connection, CHINA)
             seed_social_examples(connection)
+        if demo:
+            seed_community(connection, ROOT)
         connection.execute(
             "INSERT OR IGNORE INTO profiles SELECT owner,'Student','Pingfeng' FROM accounts"
         )
+        verification.verify_founder(connection)
         for number, title, body in [
             (
                 3,
@@ -163,6 +167,7 @@ def create_app(folder=None, demo=True, *, classroom=False):
                 "UPDATE posts SET title=?,description=? WHERE sample=?",
                 (title, body, number),
             )
+    study.register(app, db, ROOT)
     campus.register(app, db, uploaded_photo, CAMPUSES, CHINA)
     moderation.register(app, db, use_private_founder=not classroom)
     reputation.register(app, db)
@@ -416,6 +421,8 @@ def create_app(folder=None, demo=True, *, classroom=False):
                 member = moderation.access(conn, owner)
                 if member["banned"]:
                     abort(403)
+                if member["role"] == "Founder":
+                    verification.verify_founder(conn)
                 moderation.reset_attempts(conn, username)
         try:
             with db():

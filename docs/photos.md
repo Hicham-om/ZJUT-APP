@@ -27,3 +27,28 @@ The following demo photographs were sourced from photographer pages on [Pexels](
 21. [black headphones](https://www.pexels.com/photo/black-headphone-2919003/)
 22. [Runners on a track](https://www.pexels.com/photo/people-wearing-running-shoes-standing-on-the-track-14585532/)
 23. [Game controllers](https://www.pexels.com/photo/game-controllers-on-a-table-7871504/)
+
+## Study Mode and Campus Social
+
+Pexels originals for the offline WebP images in `static/study`. The course and post examples are fictional.
+
+- [SE201 · programming language on a screen](https://www.pexels.com/photo/programming-language-on-a-screen-6424586/)
+- [CS210 · data center server racks with active equipment](https://www.pexels.com/photo/data-center-server-racks-with-active-equipment-37730212/)
+- [CS230 · ethernet cables plugged in network switch](https://www.pexels.com/photo/ethernet-cables-plugged-in-network-switch-2881224/)
+- [CS220 · person writing on white board](https://www.pexels.com/photo/person-writing-on-white-board-3781338/)
+- [DS210 · a person s hands on his desk](https://www.pexels.com/photo/a-person-s-hands-on-his-desk-7793675/)
+- [BA210 · three men discussing a finance report](https://www.pexels.com/photo/three-men-discussing-a-finance-report-7876672/)
+- [EC210 · cargo ship with shipping containers at sea](https://www.pexels.com/photo/cargo-ship-with-shipping-containers-at-sea-40536200/)
+- [MK210 · colorful sticky notes on a wall](https://www.pexels.com/photo/colorful-sticky-notes-on-a-wall-30592638/)
+- [AC101 · a person writing on a small notebook](https://www.pexels.com/photo/a-person-writing-on-a-small-notebook-6779331/)
+- [AC501 · a man holding an open book sitting on the floor](https://www.pexels.com/photo/a-man-holding-an-open-book-sitting-on-the-floor-8199703/)
+- [AC801 · lecture at the university](https://www.pexels.com/photo/lecture-at-the-university-8197534/)
+- [help · people sitting at a classroom](https://www.pexels.com/photo/people-sitting-at-a-classroom-8199160/)
+- [desk · school supplies flat lay with pencils and notebook](https://www.pexels.com/photo/school-supplies-flat-lay-with-pencils-and-notebook-37121878/)
+- [campus · students walking together](https://www.pexels.com/photo/three-college-students-walking-on-the-ground-7683629/)
+- [shelves · interior of library with bookshelves](https://www.pexels.com/photo/interior-of-library-with-bookshelves-7244565/)
+- [coding · a laptop screen with text](https://www.pexels.com/photo/a-laptop-screen-with-text-4439901/)
+- [court · outdoor basketball court at sunset](https://www.pexels.com/photo/outdoor-basketball-court-at-sunset-29953175/)
+- [lake · serene west lake with traditional pavilion](https://www.pexels.com/photo/serene-west-lake-with-traditional-pavilion-31233934/)
+- [food · woman eating gyoza dumplings with chopsticks](https://www.pexels.com/photo/woman-eating-gyoza-dumplings-with-chopsticks-11661145/)
+- [tea · matcha drink in clear glass on top of books](https://www.pexels.com/photo/matcha-drink-in-clear-glass-on-top-of-books-8329677/)

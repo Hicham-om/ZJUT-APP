@@ -85,6 +85,17 @@ class SocialTest(unittest.TestCase):
         self.assertEqual(self.post(self.lin, "social/posts", photo=(image, "fixture.png")).status_code, 201)
         social_id = self.lin.get("/api/social/feed").json["posts"][0]["id"]
         self.assertEqual(self.maya.get(f"/api/social/posts/{social_id}/photo").mimetype, "image/webp")
+        for kind, target in (("listing", listing_id), ("game", removed_game),
+                             ("social", social_id), ("post", lost_id)):
+            for _ in range(2):
+                response = self.post(self.maya, f"reports/{kind}/{target}", category="Spam")
+                self.assertEqual(response.status_code, 200)
+        queue = self.founder.get("/api/admin/reports").json["reports"]
+        self.assertEqual(len(queue), 4)
+        photo_url = f"/api/admin/reports/{queue[2]['id']}/photo"
+        self.assertEqual(self.founder.get(photo_url).mimetype, "image/webp")
+        self.assertEqual(self.maya.get(photo_url).status_code, 403)
+        self.assertEqual(self.maya.get("/api/admin/reports").status_code, 403)
         details = {"category": "Inappropriate content", "reason": "Classroom policy test"}
         self.assertEqual(self.post(self.maya, f"admin/content/post/{lost_id}", operation="remove", **details).status_code, 403)
         with patch("limits.time") as clock:
@@ -114,3 +125,71 @@ class SocialTest(unittest.TestCase):
             self.assertFalse(any(row["id"] == listing_id for row in hub["listings"]))
             clock.time.return_value += 301
             self.assertEqual(self.post(self.lin, "social/posts", body="Publishing has resumed").status_code, 201)
+
+        self.assertEqual(self.founder.get("/api/admin/reports").json["reports"], [])
+
+    def test_study_access_and_private_coursework(self):
+        self.assertEqual(self.lin.get("/api/study").status_code, 403)
+        self.assertEqual(self.lin.get("/api/study/SE201/slides").status_code, 403)
+        self.assertEqual(self.post(self.lin, "study/help", body="Question").status_code, 403)
+        self.assertEqual(self.post(self.lin, "admin/action", username=CLASSROOM_STUDENTS[0][0],
+                                   action="Verify account").status_code, 403)
+        data = self.founder.get("/api/study").json
+        self.assertEqual(data["major"], "Software Engineering")
+        self.assertEqual(len(data["courses"]), 4)
+        self.assertEqual(self.founder.get("/api/study/AC801/slides").status_code, 403)
+        with self.founder.get("/api/study/SE201/slides") as response:
+            self.assertTrue(response.data.startswith(b"PK"))
+        path = "study/SE201/work"
+        self.post(self.founder, path, operation="draft", answer="First draft")
+        self.post(self.founder, path, operation="quiz", choice="1")
+        saved = self.founder.get("/api/study").json["courses"][0]
+        self.assertTrue(saved["passed"])
+        self.assertEqual(saved["answer"], "First draft")
+        self.post(self.founder, path, operation="submit", answer="Final")
+        self.assertEqual(self.post(self.founder, path, operation="draft", answer="Edited").status_code, 409)
+        self.assertEqual(self.post(self.founder, "admin/action", username=CLASSROOM_STUDENTS[0][0],
+                                   action="Verify account").status_code, 200)
+        self.assertNotIn("Final", self.lin.get("/api/study").get_data(as_text=True))
+        self.post(self.founder, "study/help", body="What is a primary key?")
+        computing = self.lin.get("/api/study/help?field=Computing&degree=Bachelor").json["threads"]
+        item, = [thread for thread in computing if not thread["demo"]]
+        business = self.lin.get("/api/study/help?field=Business").json["threads"]
+        self.assertEqual(len(business), 3)
+        self.assertTrue(all(thread["demo"] and thread["replies"] for thread in business))
+        self.post(self.lin, "study/help", parent=item["id"], body="It identifies a row.")
+        reply, = self.founder.get("/api/study/help").json["threads"][0]["replies"]
+        self.assertEqual(reply["body"], "It identifies a row.")
+
+    def test_report_notifies_staff_and_can_be_dismissed(self):
+        self.post(self.founder, "admin/action", username=CLASSROOM_STUDENTS[1][0], action="Make admin")
+        post = next(p for p in self.lin.get("/api/social/feed").json["posts"] if not p["mine"])
+        self.post(self.lin, f"reports/social/{post['id']}", category="Other", detail="Review")
+        for staff in (self.founder, self.maya):
+            alerts = staff.get("/api/hub").json["alerts"]
+            alert, = [a for a in alerts if a["kind"] == "flag"]
+            self.assertEqual(alert["event"], "Post reported")
+        path = f"admin/reports/{alert['target']}/dismiss"
+        self.assertEqual(self.post(self.lin, path).status_code, 403)
+        self.assertEqual(self.post(self.maya, path).status_code, 200)
+        self.assertFalse(self.founder.get("/api/admin/reports").json["reports"])
+
+    def test_sample_photos_and_discussions_survive_reopening_once(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for _ in range(2):
+            app = create_app(folder.name, classroom=True)
+            client = app.test_client()
+            self.login(client, CLASSROOM_STUDENTS[0][0])
+            posts = client.get("/api/social/feed").json["posts"]
+            photos = [p for p in posts if p["demo"] and p["has_photo"]]
+            self.assertEqual(len(photos), 4)
+            for post in photos:
+                with client.get(f"/api/social/posts/{post['id']}/photo") as picture:
+                    self.assertEqual(picture.mimetype, "image/webp")
+                    self.assertEqual(picture.data[:4], b"RIFF")
+            self.assertEqual(self.post(client, f"social/users/{photos[0]['username']}/message").status_code, 403)
+            founder = app.test_client()
+            self.login(founder, CLASSROOM_FOUNDER)
+            self.assertEqual(founder.get("/api/admin").json["total"], len(CLASSROOM_STUDENTS) + 1)
+            self.assertEqual(len(founder.get("/api/study/help").json["threads"]), 6)

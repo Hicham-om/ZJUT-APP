@@ -154,6 +154,35 @@ CREATE TABLE IF NOT EXISTS social_comments (
 );
 CREATE INDEX IF NOT EXISTS social_post_comments ON social_comments(post,id);
 
+CREATE TABLE IF NOT EXISTS content_reports (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ reporter TEXT NOT NULL REFERENCES accounts(owner),
+ kind TEXT NOT NULL, target INTEGER NOT NULL,
+ category TEXT NOT NULL, detail TEXT NOT NULL, created INTEGER NOT NULL,
+ closed INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_report
+ ON content_reports(kind,target,reporter) WHERE closed=0;
+CREATE INDEX IF NOT EXISTS reports_by_date ON content_reports(closed,id);
+
+CREATE TABLE IF NOT EXISTS study_profiles (
+ owner TEXT PRIMARY KEY REFERENCES accounts(owner),
+ major TEXT NOT NULL, degree TEXT NOT NULL, enrolled INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS study_work (
+ owner TEXT NOT NULL REFERENCES study_profiles(owner),
+ course TEXT NOT NULL, answer TEXT NOT NULL DEFAULT '',
+ submitted INTEGER, choice INTEGER,
+ PRIMARY KEY(owner, course)
+);
+CREATE TABLE IF NOT EXISTS study_posts (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ owner TEXT NOT NULL REFERENCES study_profiles(owner),
+ parent INTEGER REFERENCES study_posts(id) ON DELETE CASCADE,
+ body TEXT NOT NULL, created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS study_threads ON study_posts(parent,id);
+
 CREATE TABLE IF NOT EXISTS publishing_pauses (
  owner TEXT PRIMARY KEY REFERENCES accounts(owner),
  until INTEGER NOT NULL,

@@ -8,15 +8,16 @@ import threading
 from pathlib import Path
 
 
-from PySide6.QtCore import QEvent, QProcess, QProcessEnvironment, QSettings, QTimer, QUrl, Qt
-from PySide6.QtGui import QIcon
+from flask import abort
+from PySide6.QtCore import QObject, Signal, QEvent, QProcess, QProcessEnvironment, QSettings, QTimer, QUrl, Qt
+from PySide6.QtGui import QIcon, QShortcut
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineProfile,
     QWebEngineUrlRequestInterceptor,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 from waitress import create_server
 
 from app import ROOT, create_app
@@ -60,6 +61,25 @@ def main():
     folder = base / "Classroom demo" if classroom else base
     folder.mkdir(parents=True, exist_ok=True)
     web = create_app(folder / "instance", classroom=classroom)
+    web.config["DESKTOP"] = True
+
+    class WindowCommands(QObject):
+        fullscreen = Signal()
+        switch = Signal()
+        accounts = Signal()
+
+    commands = WindowCommands(app)
+    actions = {"fullscreen": commands.fullscreen, "switch": commands.switch}
+    if classroom:
+        actions["accounts"] = commands.accounts
+
+    @web.post("/desktop/<command>")
+    def desktop_command(command):
+        if command not in actions:
+            abort(404)
+        actions[command].emit()
+        return {"ok": True}
+
     if testing and classroom:
         client = web.test_client()
         login = client.post(
@@ -70,6 +90,12 @@ def main():
         directory = client.get("/api/admin")
         if login.status_code != 200 or directory.status_code != 200:
             return 4
+        workspace = client.get("/api/study")
+        if workspace.status_code != 200 or workspace.json["major"] != "Software Engineering":
+            return 4
+        with client.get("/api/study/SE201/slides") as slides:
+            if slides.status_code != 200 or not slides.data.startswith(b"PK"):
+                return 4
         if len(directory.json["users"]) != len(CLASSROOM_STUDENTS) + 1:
             return 4
     token = secrets.token_hex(32)
@@ -83,7 +109,7 @@ def main():
     server = create_server(private_app, host="127.0.0.1", port=0, threads=8)
     origin = f"http://127.0.0.1:{server.effective_port}"
     worker = threading.Thread(target=server.run, daemon=True)
-    worker.start()
+
 
     class LocalPage(QWebEnginePage):
         def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
@@ -107,7 +133,8 @@ def main():
             accounts.append(f"\nDemo password for each account: {CLASSROOM_PASSWORD}")
             QMessageBox.information(window, "Fictional classroom accounts", "\n".join(accounts))
 
-        window.menuBar().addAction("Demo sign-in details", show_accounts)
+        commands.accounts.connect(show_accounts, Qt.ConnectionType.QueuedConnection)
+
     def switch_mode():
         process = QProcess(window)
         process.setProgram(sys.executable)
@@ -123,9 +150,7 @@ def main():
         else:
             QMessageBox.warning(window, "ZJUT APP", "Could not switch app modes.")
 
-    window.menuBar().addAction(
-        "Switch to regular app" if classroom else "Switch to Classroom demo", switch_mode,
-    )
+    commands.switch.connect(switch_mode, Qt.ConnectionType.QueuedConnection)
     was_maximized = False
 
     def toggle_full_screen():
@@ -135,22 +160,47 @@ def main():
                 window.showMaximized()
             else:
                 window.showNormal()
-            full_screen_action.setText("Full screen")
         else:
             was_maximized = window.isMaximized()
             window.showFullScreen()
-            full_screen_action.setText("Exit full screen")
+        sync_full_screen()
 
-    full_screen_action = window.menuBar().addAction("Full screen", toggle_full_screen)
-    full_screen_action.setShortcut("F11")
+    def sync_full_screen():
+        state = "true" if window.isFullScreen() else "false"
+        page.runJavaScript(
+            f"document.body.dataset.fullscreen='{state}';"
+            "window.dispatchEvent(new Event('zjut-fullscreen'))"
+        )
+
+    commands.fullscreen.connect(toggle_full_screen, Qt.ConnectionType.QueuedConnection)
+    full_screen_key = QShortcut("F11", window)
+    full_screen_key.activated.connect(toggle_full_screen)
     profile = QWebEngineProfile("ZJUT", app)
     profile.setPersistentStoragePath(str(folder / "profile"))
     profile.setCachePath(str(folder / "cache"))
     profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.MemoryHttpCache)
+    def save_course_slides(download):
+        url = download.url()
+        if not url.toString().startswith(origin + "/api/study/") or not url.path().endswith("/slides"):
+            download.cancel()
+            return
+        filename, _ = QFileDialog.getSaveFileName(
+            window, "Save PowerPoint", download.suggestedFileName(), "PowerPoint (*.pptx)"
+        )
+        if not filename:
+            download.cancel()
+            return
+        path = Path(filename)
+        download.setDownloadDirectory(str(path.parent))
+        download.setDownloadFileName(path.name)
+        download.accept()
+
+    profile.downloadRequested.connect(save_course_slides)
     gate = DesktopRequests(origin, token, profile)
     profile.setUrlRequestInterceptor(gate)
     view = QWebEngineView(window)
     page = LocalPage(profile, view)
+    page.loadFinished.connect(sync_full_screen)
     view.setPage(page)
     view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
     window.setCentralWidget(view)
@@ -198,6 +248,7 @@ def main():
 
         QTimer.singleShot(300, check)
         QTimer.singleShot(30000, lambda: app.exit(3))
+    worker.start()
     view.load(QUrl(origin + "/"))
     result = app.exec()
     page.deleteLater()

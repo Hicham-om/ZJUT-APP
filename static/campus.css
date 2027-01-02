@@ -559,7 +559,7 @@ html:lang(en) .admin-heading h1 {
     min-height: clamp(280px, 18vw, 430px);
   }
   .games {
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(274px, 1fr));
   }
   .items {
     grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));

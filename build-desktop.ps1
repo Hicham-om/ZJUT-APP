@@ -23,7 +23,7 @@ if ($IncludeFounder) {
     Write-Warning 'This build contains a founder verifier. Keep it private.'
     $extra = @('--add-data', '.dev/founder.json:.')
 }
-& $python -m PyInstaller --noconfirm --onefile --windowed --noupx --name 'ZJUT APP' --icon 'static/zjut.ico' --add-data 'static:static' --add-data 'templates:templates' --add-data 'schema.sql:.' --add-data 'campus.sql:.' --add-binary 'matchmaking.dll:.' @extra --copy-metadata PySide6_Essentials --copy-metadata PySide6_WebEngine --copy-metadata shiboken6 desktop.py
+& $python -m PyInstaller --noconfirm --onefile --windowed --noupx --name 'ZJUT APP' --icon 'static/zjut.ico' --add-data 'lessons:lessons' --add-data 'static:static' --add-data 'templates:templates' --add-data 'schema.sql:.' --add-data 'campus.sql:.' --add-binary 'matchmaking.dll:.' @extra --copy-metadata PySide6_Essentials --copy-metadata PySide6_WebEngine --copy-metadata shiboken6 desktop.py
 if ($LASTEXITCODE) { throw 'Desktop build failed.' }
 Write-Output "Built $PSScriptRoot\dist\ZJUT APP.exe"
 

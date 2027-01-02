@@ -283,7 +283,8 @@ def register(app, db, *, use_private_founder=True):
         members = """FROM accounts JOIN profiles USING(owner)
             LEFT JOIN access_control USING(owner)
             LEFT JOIN publishing_pauses pause ON pause.owner=accounts.owner AND pause.until>unixepoch()
-            WHERE instr(casefold(name), :query) > 0 OR instr(casefold(username), :query) > 0"""
+            WHERE accounts.owner NOT LIKE 'example:%'
+              AND (instr(casefold(name), :query) > 0 OR instr(casefold(username), :query) > 0)"""
         with conn:
             conn.execute("BEGIN")
             total = conn.execute("SELECT count(*) " + members, {"query": query}).fetchone()[0]
@@ -346,12 +347,23 @@ def register(app, db, *, use_private_founder=True):
                 abort(404)
             owner = row[0]
             target = access(conn, owner)
-            if owner == session["owner"] or target["role"] == "Founder":
+            if owner.startswith("example:") or owner == session["owner"] or target["role"] == "Founder":
                 abort(403)
             conn.execute(
                 "INSERT OR IGNORE INTO access_control(owner) VALUES(?)", (owner,)
             )
-            if action in ("Make admin", "Remove admin"):
+            if action == "Verify account":
+                if target["banned"] or (target["role"] == "Admin" and actor["role"] != "Founder"):
+                    abort(403)
+                conn.execute(
+                    """INSERT INTO student_verifications(owner,student,status,updated)
+                       VALUES(?,?,'approved',unixepoch())
+                       ON CONFLICT(owner) DO UPDATE SET student=excluded.student,
+                         status='approved',updated=excluded.updated,photo=NULL""",
+                    (owner, target["username"]),
+                )
+                reason = ""
+            elif action in ("Make admin", "Remove admin"):
                 if actor["role"] != "Founder" or target["banned"]:
                     abort(403)
                 if (action == "Make admin") != (target["role"] == "Student"):

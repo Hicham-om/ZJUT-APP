@@ -304,6 +304,8 @@ def register(app, db, upload, campuses, zone):
             "alerts": rows(
                 """SELECT a.id,event,kind,target,label,created,seen FROM alerts a
                    WHERE a.owner=?
+                     AND (a.kind!='flag' OR EXISTS (
+                       SELECT 1 FROM access_control WHERE owner=a.owner AND role IN ('Founder','Admin')))
                      AND NOT EXISTS (SELECT 1 FROM games g JOIN hidden_authors h ON h.owner=g.host
                                      WHERE a.kind='game' AND g.id=a.target)
                      AND NOT EXISTS (SELECT 1 FROM posts p JOIN hidden_authors h ON h.owner=p.owner

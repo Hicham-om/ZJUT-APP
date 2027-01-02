@@ -20,7 +20,7 @@ A local student project for Zhejiang University of Technology. It includes Play 
 
 Download **ZJUT-APP.exe** from the [Windows release](https://github.com/Hicham-om/ZJUT-APP/releases/latest) or copy the single executable from a classmate. Double-click it on 64-bit Windows 10 or 11. The desktop window includes Python, Qt WebEngine, the interface, SQLite and photos. The first launch may take a few seconds to unpack. No terminal or separate browser is required. This classroom build is unsigned.
 
-Use **Full screen** or press **F11** to switch display modes. The app adjusts its layout as you resize the window.
+Use the expand icon in the header or press **F11** to switch display modes. The app adjusts its layout as you resize the window.
 
 Every Windows user has their own database under `%LOCALAPPDATA%\ZJUT APP\instance`. Sending the EXE does not share accounts, messages or reports. Separate computers do not sync. For a two-student demo, use two app accounts in the same Windows profile.
 
@@ -44,6 +44,14 @@ An account can create up to five listings, reports, hosted games, matchmaking re
 
 Founders and admins can open **Moderate post** on a game, report, listing, or social post. Choose removal, a publishing pause, or both. Use **Admin dashboard → Accounts** to set or lift a publishing pause by account. Staff choose a duration and record a reason. Students on a publishing pause can still sign in, find and join games, and send private messages.
 
+## Study Mode and reports
+
+Use **Study Mode** beside the logo to open the academic workspace. The existing Founder account and the Classroom demo founder are verified automatically and receive a Software Engineering bachelor's timetable. For another student, use the photo review queue or **Admin dashboard → Accounts → Verify account** after checking the student's identity. Use **Campus Mode** to return.
+
+Each verified account gets four sample courses, a weekly schedule and a homework tracker. Open a class to read a worked example, save its PowerPoint, take a practice test or draft and submit a text answer. Final submissions are read-only. The example lessons are in English. Study Help supports questions and replies filtered by subject area, major and degree. The schedule, course tiles and homework tracker use offline photos. Six labeled Study Help threads include example answers across majors and degree levels. Academic data and submissions stay in the active SQLite database. The university has no live connection to this prototype.
+
+On another student's game, Lost & Found report, listing, Social post or Study Help message, choose **Report post**. Select a category and optionally add details. The founder and admins receive an in-app notification. Open it or **Admin dashboard → Reported posts** to review the content. Dismiss the report or use **Moderate post** to remove the content, pause publishing or both. Built-in preview items have no student author.
+
 ## Build from source
 
 Use 64-bit Python 3.11, stable Rust for MSVC, Visual Studio C++ build tools and PowerShell. The compiled frontend is included. Run `npm ci` and `npm run build` when changing React. The build compiles the Rust schedule checker into the EXE. Running the Python source without the DLL uses a Python fallback.
@@ -58,9 +66,9 @@ $LASTEXITCODE
 
 ## Classroom demo
 
-Choose **Switch to Classroom demo** from the desktop menu. It opens its own SQLite database at `%LOCALAPPDATA%\ZJUT APP\Classroom demo\instance`. The EXE remembers the last mode when it reopens. To see the same game and team chat, sign in as both Demo Founder and the student in Classroom demo. Use **Switch to regular app** to return to your regular accounts.
+Choose **Switch to Classroom demo** from the **⋯** menu in the header. It opens its own SQLite database at `%LOCALAPPDATA%\ZJUT APP\Classroom demo\instance`. The EXE remembers the last mode when it reopens. To see the same game and team chat, sign in as both Demo Founder and the student in Classroom demo. Use **Switch to regular app** to return to your regular accounts.
 
-Click **Demo sign-in details** for the fictional credentials. Each demo account uses `ZjutDemo-704!`.
+Open **⋯ → Demo sign-in details** for the fictional credentials. Each demo account uses `ZjutDemo-704!`.
 
 | Account | Student ID | Starting role |
 | --- | --- | --- |
@@ -80,6 +88,8 @@ Use the profile button to sign out and switch accounts. You can also register fi
 Open another student's lost, found or marketplace post and select **Send a message**. The author receives the conversation after you send the first message. Price suggestions are editable drafts. Public contact details are optional. Sample posts open a temporary chat preview with no recipient.
 
 Use **Host reviews** on a game to see the host’s rating. After the game ends, players who joined can select **Rate host**. Use **Seller reviews** on a listing or **Rate seller** in its chat after the seller marks it sold. The seller and reviewer must both have sent a message in the listing’s conversation. Each student can leave or update one rating and optional comment per game or listing. Reviews show the author’s display name to signed-in students.
+
+In both modes, the Social feed includes four labeled photo posts. The fictional authors of the new discussions and photo posts have no sign-in or direct messaging. Their posts support replies and staff moderation.
 
 The Classroom demo has labeled five-star and one-star examples for Lin Wei and Maya Chen. Sign in as either student and open **My games** to explore the completed game examples, or open a listing starting with **Demo** in Marketplace to see seller reviews.
 

@@ -44,6 +44,7 @@ def register(app, db, upload):
         if own:
             data["share_student_id"] = bool(sharing)
         data["mine"] = own
+        data["demo"] = row["owner"].startswith("example:")
         return data
 
     def require_profile():
@@ -146,7 +147,7 @@ def register(app, db, upload):
             conn.execute("BEGIN IMMEDIATE")
             require_profile()
             recipient = find_handle(handle)["owner"]
-            if recipient == me():
+            if recipient == me() or recipient.startswith("example:"):
                 abort(403)
             first, second = sorted((me(), recipient))
             conn.execute(

@@ -8,6 +8,17 @@ from flask import abort, request, send_file, session
 from moderation import active, record
 
 
+def verify_founder(conn):
+    conn.execute(
+        """INSERT INTO student_verifications(owner,student,status,updated)
+           SELECT owner,username,'approved',unixepoch() FROM accounts
+           JOIN access_control USING(owner) WHERE role='Founder'
+           ON CONFLICT(owner) DO UPDATE SET status='approved',student=excluded.student,
+             photo=NULL,updated=excluded.updated
+           WHERE status!='approved' OR student!=excluded.student"""
+    )
+
+
 def register(app, db, upload):
     def staff(conn):
         member = active(conn)

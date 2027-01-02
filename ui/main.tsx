@@ -6,6 +6,8 @@ import React, {
 import { createRoot } from "react-dom/client";
 import {
   Trophy,
+  Flag,
+  GraduationCap,
   Search,
   ShoppingBag,
   Globe2,
@@ -46,6 +48,9 @@ import {
   VerificationQueue,
   type VerificationTicket,
 } from "./verification";
+import { WindowControls } from "./window-controls";
+import { StudyPage } from "./study";
+import { Reports, ReportForm, type ReportKind } from "./reports";
 import { SocialPage } from "./social";
 import { PhotoPicker } from "./photo-picker";
 import { ContentModeration, type ModerationTarget } from "./content-moderation";
@@ -144,6 +149,7 @@ const adminTabs = [
   "Accounts",
   "ID requests",
   "Student verification",
+  "Reported posts",
   "Recent changes",
 ] as const;
 type Hub = {
@@ -163,7 +169,7 @@ type Hub = {
   rooms: Room[];
   alerts: {
     id: number;
-    kind: Kind | "notice";
+    kind: Kind | "notice" | "flag";
     label: string;
     target: number;
     event: string;
@@ -297,6 +303,58 @@ function App() {
   });
   const { user, games, listings, rooms, alerts, requests } = hub;
   const staff = user?.role === "Founder" || user?.role === "Admin";
+  const [studyOpen, setStudyOpen] = state(false);
+  const studying = !!user?.verified && studyOpen;
+  const [reportTarget, setReportTarget] = state<{
+    kind: ReportKind;
+    id: number;
+  }>();
+  const [reportFocus, setReportFocus] = state<number>();
+  function report(kind: ReportKind, id: number) {
+    setReportTarget({ kind, id });
+    open("Report post");
+  }
+  function reportButton(kind: ReportKind, id: number) {
+    return (
+      <button className="outline" onClick={() => report(kind, id)}>
+        <Flag />
+        {t("Report post")}
+      </button>
+    );
+  }
+  function runStudyAfterLogin() {
+    refresh()
+      .then((result) => {
+        if (result.user?.verified) {
+          setSocialOpen(false);
+          setStudyOpen(true);
+          window.scrollTo(0, 0);
+        } else if (result.user) open("Verify student ID");
+      })
+      .catch(failure);
+  }
+  function switchMode() {
+    if (studying) {
+      navigate("game");
+      return;
+    }
+    if (!user) {
+      pending.current = () => {
+        runStudyAfterLogin();
+      };
+      open("Sign in");
+      return;
+    }
+    if (!user.verified) {
+      open("Verify student ID");
+      return;
+    }
+    close();
+    setAdminOpen(false);
+    setSocialOpen(false);
+    setStudyOpen(true);
+    window.scrollTo(0, 0);
+  }
   const [adminOpen, setAdminOpen] = state(false),
     [socialOpen, setSocialOpen] = state(false),
     [socialRevision, setSocialRevision] = state(0),
@@ -311,6 +369,7 @@ function App() {
     [term, setTerm] = state(""),
     [review, setReview] = state<{ member: Member; act: string } | null>(null);
   function dashboard() {
+    setStudyOpen(false);
     close();
     setSocialOpen(false);
     if (!adminOpen) {
@@ -367,12 +426,14 @@ function App() {
     [filter, setFilter] = state(""),
     [sort, setSort] = state("Newest first");
   effect(() => {
-    document.documentElement.dataset.section = socialOpen
-      ? "social"
-      : adminOpen && staff
-        ? "admin"
-        : page;
-  }, [page, socialOpen, adminOpen, staff]);
+    document.documentElement.dataset.section = studying
+      ? "study"
+      : socialOpen
+        ? "social"
+        : adminOpen && staff
+          ? "admin"
+          : page;
+  }, [page, socialOpen, adminOpen, staff, studying]);
   const [query, setQuery] = state(""),
     [kind, setKind] = state(""),
     [posts, setPosts] = state<Item[]>([]),
@@ -497,6 +558,7 @@ function App() {
     setSort("Newest first");
   }
   function navigate(pg: Kind) {
+    setStudyOpen(false);
     close();
     reset();
     setAdminOpen(false);
@@ -507,6 +569,7 @@ function App() {
     window.scrollTo(0, 0);
   }
   function openSocial() {
+    setStudyOpen(false);
     close();
     setAdminOpen(false);
     setDirectory(null);
@@ -564,6 +627,7 @@ function App() {
     });
   }
   async function viewItem(k: Kind, id: number) {
+    setStudyOpen(false);
     if (k === "game") {
       if (!games.some((g) => g.id === id)) throw Error("No longer available");
       open(k, id);
@@ -1193,6 +1257,7 @@ function App() {
           {t(g.location)} · {t(g.campus)}
         </p>
         {g.notes && <p dir="auto">{g.notes}</p>}
+        {user && !g.mine && !g.sample && reportButton("game", g.id)}
         {g.sample ? (
           <>
             <small>{t("Fictional example for the class demo.")}</small>
@@ -1370,6 +1435,10 @@ function App() {
         {!!x.description && (!x.sample || lang === "en") && (
           <p dir="auto">{x.description}</p>
         )}
+        {user &&
+          !x.mine &&
+          !x.sample &&
+          reportButton(post ? "post" : "listing", x.id)}
         {x.sample ? (
           <small>{t("Fictional example for the class demo.")}</small>
         ) : (
@@ -1627,7 +1696,13 @@ function App() {
         {["Ban", "Unban"].includes(act) ? (
           input("reason", "Reason", "text", "", { maxLength: 160 })
         ) : (
-          <p>{t("Admins can ban and unban students.")}</p>
+          <p>
+            {t(
+              act === "Verify account"
+                ? "Confirm student identity to grant Study Mode access."
+                : "Admins can ban and unban students.",
+            )}
+          </p>
         )}
         <button
           className="outline"
@@ -1799,6 +1874,13 @@ function App() {
             <tbody>
               {users.map((member) => {
                 const actions: string[] = [];
+                if (
+                  !member.verified &&
+                  !member.banned &&
+                  (member.role === "Student" ||
+                    (user?.role === "Founder" && member.role === "Admin"))
+                )
+                  actions.push("Verify account");
                 if (member.role === "Student")
                   actions.push(member.banned ? "Unban" : "Ban");
                 if (
@@ -2023,6 +2105,14 @@ function App() {
                 })
               }
             />
+          ) : adminTab === "Reported posts" ? (
+            <Reports
+              api={api}
+              t={t}
+              lang={lang}
+              moderate={openModeration}
+              focus={reportFocus}
+            />
           ) : (
             recentChanges(directory.history)
           )
@@ -2035,6 +2125,23 @@ function App() {
     );
   }
   function dialogBody() {
+    if (name === "Report post" && reportTarget)
+      return (
+        <ReportForm
+          t={t}
+          busy={busy}
+          submit={(data) =>
+            run(async () => {
+              await api(
+                "reports/" + reportTarget.kind + "/" + reportTarget.id,
+                data,
+              );
+              close();
+              say("Report sent");
+            })
+          }
+        />
+      );
     if (name === "Moderate post or account" && staff && moderationTarget) {
       const target = moderationTarget;
       return (
@@ -2149,7 +2256,14 @@ function App() {
             <button
               key={a.id}
               className="entry"
-              onClick={() => run(() => viewItem(a.kind as Kind, a.target))}
+              onClick={() => {
+                if (a.kind === "flag") {
+                  dashboard();
+                  setReview(null);
+                  setReportFocus(a.target);
+                  setAdminTab("Reported posts");
+                } else run(() => viewItem(a.kind as Kind, a.target));
+              }}
             >
               <Bell />
               <span>
@@ -2246,44 +2360,64 @@ function App() {
     <>
       <header>
         <div className="wrap top">
-          <button className="brand" dir="ltr" onClick={() => navigate("game")}>
-            <img src="/static/mark.svg" alt="" />
-            ZJUT <span>APP</span>
-          </button>
-          <nav>
-            {sections.map(([k, title, Icon]) => (
-              <button
-                key={k}
-                aria-current={
-                  !adminOpen && !socialOpen && page === k ? "page" : undefined
-                }
-                data-section={k}
-                onClick={() => navigate(k)}
-              >
-                <Icon />
-                {t(title)}
-              </button>
-            ))}
+          <div className="brand-group">
             <button
-              aria-current={socialOpen ? "page" : undefined}
-              data-section="social"
-              onClick={openSocial}
+              className="brand"
+              dir="ltr"
+              onClick={() => navigate("game")}
             >
-              <UsersRound />
-              {t("Social")}
+              <img src="/static/mark.svg" alt="" />
+              ZJUT <span>APP</span>
             </button>
-            {staff && (
+            <button
+              className="mode-switch"
+              title={t(studying ? "Campus Mode" : "Study Mode")}
+              onClick={switchMode}
+              aria-label={t(studying ? "Campus Mode" : "Study Mode")}
+            >
+              {studying ? <LayoutGrid /> : <GraduationCap />}
+              <span>{t(studying ? "Campus Mode" : "Study Mode")}</span>
+            </button>
+          </div>
+          {!studying && (
+            <nav>
+              {sections.map(([k, title, Icon]) => (
+                <button
+                  key={k}
+                  aria-current={
+                    !adminOpen && !socialOpen && page === k ? "page" : undefined
+                  }
+                  data-section={k}
+                  onClick={() => navigate(k)}
+                >
+                  <Icon />
+                  {t(title)}
+                </button>
+              ))}
               <button
-                aria-current={adminOpen ? "page" : undefined}
-                data-section="admin"
-                onClick={dashboard}
+                aria-current={socialOpen ? "page" : undefined}
+                data-section="social"
+                onClick={openSocial}
               >
-                <ShieldCheck />
-                {t("Admin dashboard")}
+                <UsersRound />
+                {t("Social")}
               </button>
-            )}
-          </nav>
+              {staff && (
+                <button
+                  aria-current={adminOpen ? "page" : undefined}
+                  data-section="admin"
+                  onClick={dashboard}
+                >
+                  <ShieldCheck />
+                  {t("Admin dashboard")}
+                </button>
+              )}
+            </nav>
+          )}
           <div className="actions">
+            {document.body.dataset.desktop === "true" && (
+              <WindowControls t={t} onError={failure} />
+            )}
             <label className="lang">
               <Globe2 />
               <span>{lang.split("-")[0].toUpperCase()}</span>
@@ -2366,7 +2500,16 @@ function App() {
           </span>
         </div>
       )}
-      {socialOpen ? (
+      {studying && user ? (
+        <StudyPage
+          key={user.student}
+          api={api}
+          t={t}
+          lang={lang}
+          campus={user.campus}
+          report={(id) => report("study", id)}
+        />
+      ) : socialOpen ? (
         <main className="wrap">
           <SocialPage
             key={user?.student || "guest"}
@@ -2386,6 +2529,7 @@ function App() {
               await refresh();
               open("room", result.id);
             }}
+            report={(id) => report("social", id)}
             moderate={
               staff
                 ? (id) =>

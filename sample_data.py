@@ -171,6 +171,77 @@ def seed_social_examples(db):
     return True
 
 
+def seed_community(db, root):
+    """One-time, interactive examples with reserved, non-login author identities."""
+    if not db.execute(
+        "INSERT OR IGNORE INTO versions VALUES ('community-photos-1')"
+    ).rowcount:
+        return
+
+    now = int(time.time())
+    authors = [
+        ("Jia Wen", "Software Engineering", "Bachelor"),
+        ("Alex Liu", "Computer Science", "Master"),
+        ("Nora Kim", "Data Science", "PhD"),
+        ("Omar Said", "Business Administration", "Bachelor"),
+        ("Yuna Park", "Marketing", "Master"),
+        ("Iris Chen", "International Trade", "PhD"),
+    ]
+    owners = []
+    for name, major, degree in authors:
+        # The colon and dot are outside the student ID and handle alphabets.
+        owner = "example:" + name.lower().replace(" ", "_")
+        owners.append(owner)
+        db.execute("INSERT INTO accounts VALUES(?,?,?)", (owner, owner, "disabled"))
+        db.execute("INSERT INTO profiles VALUES(?,?,?)", (owner, name, "Pingfeng"))
+        db.execute("INSERT INTO social_profiles(owner,username) VALUES(?,?)",
+                   (owner, owner.replace(":", ".")))
+        db.execute("INSERT INTO study_profiles VALUES(?,?,?,?)", (owner, major, degree, now))
+
+    for index, (author, photo, body, reply) in enumerate([
+        (2, "food", "We tried making dumplings after class. How do you keep the wrappers from splitting?", "A little less filling worked for us. Seal the edges with water."),
+        (4, "tea", "Matcha, two chapters and a window seat. Where do you go to read between classes?", "The seats upstairs in the library get great afternoon light."),
+        (3, "court", "We have a ball and half a court. Anyone up for a casual game after the last lecture?", "Count me in. I can bring another ball."),
+        (0, "lake", "A quiet morning at West Lake before the city woke up. Anyone want to join the next photo walk?", "Yes! Let's try the lakeside path at sunrise."),
+    ]):
+        created = now - (4 - index) * 3600
+        image = (root / "static" / "study" / (photo + ".webp")).read_bytes()
+        post = db.execute(
+            "INSERT INTO social_posts(owner,body,photo,created,demo) VALUES(?,?,?,?,1)",
+            (owners[author], body, image, created),
+        ).lastrowid
+        peer = owners[(author + 1) % len(owners)]
+        db.execute("INSERT INTO social_likes VALUES(?,?)", (post, peer))
+        db.execute("INSERT INTO social_comments(post,owner,body,created) VALUES(?,?,?,?)",
+                   (post, peer, reply, created + 900))
+
+    questions = [
+        ("How do I test a booking system when two people try to take the last seat?",
+         "Start with one free spot and submit both requests together. Check that only one succeeds and the final count equals capacity."),
+        ("Why does my SQL query drop students who haven't registered for any courses?",
+         "Start with students and LEFT JOIN the enrollment table. An INNER JOIN only keeps students who have a match."),
+        ("A few very long waits are skewing our survey results. Should I report the mean or the median?",
+         "Show both and include a small distribution plot. The median describes a typical wait, while the mean captures the cost of the delays."),
+        ("Our cafe simulation still has a queue after we added a cashier. What should we measure next?",
+         "Time each step separately. If making drinks takes longer than processing orders, another cashier can't increase the output."),
+        ("Is a survey sent to our class group enough to estimate demand across the university?",
+         "Try sampling students from different majors and campuses. Compare your response mix with the population you want to describe."),
+        ("How do I compare two producers when one can make more of both goods?",
+         "Calculate the units of one good each producer gives up for the other. The smaller opportunity cost determines comparative advantage."),
+    ]
+    for index in reversed(range(len(questions))):
+        question, answer = questions[index]
+        created = now - (index + 1) * 7200
+        parent = db.execute(
+            "INSERT INTO study_posts(owner,body,created) VALUES(?,?,?)",
+            (owners[index], question, created),
+        ).lastrowid
+        peer = (index // 3) * 3 + (index + 1) % 3
+        db.execute("INSERT INTO study_posts(owner,parent,body,created) VALUES(?,?,?,?)",
+                   (owners[peer], parent, answer, created + 1200))
+
+
+
 def seed(db, zone):
     # Photo number, minutes ago, kind, title, category, campus, location, details
     examples = [
